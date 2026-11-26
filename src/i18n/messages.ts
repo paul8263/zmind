@@ -299,6 +299,7 @@ const zh = {
 
   'outline.title': '大纲',
   'outline.empty': '暂无主题',
+  'outline.resize': '调整大纲宽度',
 }
 
 const en: Record<keyof typeof zh, string> = {
@@ -603,6 +604,7 @@ const en: Record<keyof typeof zh, string> = {
 
   'outline.title': 'Outline',
   'outline.empty': 'No topics yet',
+  'outline.resize': 'Resize outline',
 }
 
 export const messages = { zh, en }

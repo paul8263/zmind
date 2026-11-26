@@ -25,6 +25,21 @@ describe('ui store', () => {
     expect(store.locale).toBe('zh')
   })
 
+  it('clamps the outline panel width', () => {
+    const store = useUiStore()
+
+    expect(store.outlineWidth).toBe(256)
+
+    store.setOutlineWidth(120)
+    expect(store.outlineWidth).toBe(200)
+
+    store.setOutlineWidth(900)
+    expect(store.outlineWidth).toBe(560)
+
+    store.setOutlineWidth(321.4)
+    expect(store.outlineWidth).toBe(321)
+  })
+
   it('toggles side panels and switches inspector tabs', () => {
     const store = useUiStore()
     const outline = store.outlineOpen

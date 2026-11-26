@@ -4,10 +4,15 @@ import type { Locale } from '@/i18n/messages'
 
 export type InspectorTab = 'style' | 'theme' | 'markers'
 
+export const OUTLINE_WIDTH_MIN = 200
+export const OUTLINE_WIDTH_MAX = 560
+export const OUTLINE_WIDTH_DEFAULT = 256
+
 const KEYS = {
   dark: 'zmind.ui.dark',
   locale: 'zmind.ui.locale',
   outline: 'zmind.ui.outline',
+  outlineWidth: 'zmind.ui.outlineWidth',
   inspector: 'zmind.ui.inspector',
   onboarded: 'zmind.ui.onboarded',
 }
@@ -54,11 +59,22 @@ function initialLocale(): Locale {
   return detected
 }
 
+export function clampOutlineWidth(value: number): number {
+  if (!Number.isFinite(value)) return OUTLINE_WIDTH_DEFAULT
+  return Math.min(OUTLINE_WIDTH_MAX, Math.max(OUTLINE_WIDTH_MIN, Math.round(value)))
+}
+
+function initialOutlineWidth(): number {
+  const stored = Number.parseInt(read(KEYS.outlineWidth, ''), 10)
+  return Number.isNaN(stored) ? OUTLINE_WIDTH_DEFAULT : clampOutlineWidth(stored)
+}
+
 export const useUiStore = defineStore('ui', {
   state: () => ({
     darkMode: read(KEYS.dark, '0') === '1',
     locale: initialLocale(),
     outlineOpen: read(KEYS.outline, '0') === '1',
+    outlineWidth: initialOutlineWidth(),
     inspectorOpen: read(KEYS.inspector, '1') !== '0',
     inspectorTab: 'style' as InspectorTab,
     onboardingOpen: read(KEYS.onboarded, '0') !== '1',
@@ -82,6 +98,10 @@ export const useUiStore = defineStore('ui', {
     toggleOutline() {
       this.outlineOpen = !this.outlineOpen
       write(KEYS.outline, this.outlineOpen ? '1' : '0')
+    },
+    setOutlineWidth(width: number) {
+      this.outlineWidth = clampOutlineWidth(width)
+      write(KEYS.outlineWidth, String(this.outlineWidth))
     },
     toggleInspector() {
       this.inspectorOpen = !this.inspectorOpen

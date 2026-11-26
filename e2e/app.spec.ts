@@ -44,6 +44,28 @@ test('edits a topic from the outline and syncs the canvas', async ({ page }) => 
   await expect(page.locator('[data-mindmap-canvas]').getByText('Outline Topic')).toBeVisible()
 })
 
+test('resizes the outline panel and remembers the width', async ({ page }) => {
+  await page.locator('[data-toggle-outline]').click()
+  const panel = page.locator('[data-outline-panel]')
+  const before = Number(await panel.getAttribute('data-outline-width'))
+
+  const handle = page.locator('[data-outline-resize]')
+  const box = await handle.boundingBox()
+  if (!box) throw new Error('missing outline resize handle')
+
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2 + 80, box.y + box.height / 2, { steps: 6 })
+  await page.mouse.up()
+
+  const after = Number(await panel.getAttribute('data-outline-width'))
+  expect(after).toBeGreaterThan(before)
+  expect(await page.evaluate(() => localStorage.getItem('zmind.ui.outlineWidth'))).toBe(String(after))
+
+  await handle.dblclick()
+  await expect(panel).toHaveAttribute('data-outline-width', '256')
+})
+
 test('reorders outline entries by dragging and syncs the canvas', async ({ page }) => {
   await page.locator('[data-toggle-outline]').click()
   const panel = page.locator('[data-outline-panel]')

@@ -25,7 +25,12 @@ import {
 import { resolveOutlineMove, type OutlineMoveAction } from '@/domain/outline/move'
 import { useI18n } from '@/i18n'
 import { useDocumentStore } from '@/stores/document'
-import { useUiStore } from '@/stores/ui'
+import {
+  OUTLINE_WIDTH_DEFAULT,
+  OUTLINE_WIDTH_MAX,
+  OUTLINE_WIDTH_MIN,
+  useUiStore,
+} from '@/stores/ui'
 
 import OutlineNode from './OutlineNode.vue'
 
@@ -61,9 +66,11 @@ const uiStore = useUiStore()
 const { t } = useI18n()
 
 const scrollRef = ref<HTMLDivElement | null>(null)
+const panelRef = ref<HTMLElement | null>(null)
 const contextMenuRef = ref<HTMLDivElement | null>(null)
 const contextMenu = ref<ContextMenuState | null>(null)
 const drag = ref<DragState | null>(null)
+const resizing = ref(false)
 const draggingId = computed(() => (drag.value?.active ? drag.value.nodeId : null))
 
 const contextMenuStyle = computed(() => ({
@@ -370,6 +377,48 @@ function onWindowBlur() {
   closeContextMenu()
 }
 
+function onResizeStart(event: PointerEvent) {
+  if (event.button !== 0) return
+
+  resizing.value = true
+  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+  window.addEventListener('pointermove', onResizeMove)
+  window.addEventListener('pointerup', onResizeEnd)
+  window.addEventListener('pointercancel', onResizeEnd)
+  document.body.style.cursor = 'col-resize'
+  document.body.style.userSelect = 'none'
+}
+
+function onResizeMove(event: PointerEvent) {
+  const left = panelRef.value?.getBoundingClientRect().left ?? 0
+  uiStore.setOutlineWidth(event.clientX - left)
+}
+
+function onResizeEnd() {
+  resizing.value = false
+  window.removeEventListener('pointermove', onResizeMove)
+  window.removeEventListener('pointerup', onResizeEnd)
+  window.removeEventListener('pointercancel', onResizeEnd)
+  document.body.style.cursor = ''
+  document.body.style.userSelect = ''
+}
+
+function onResizeKeyDown(event: KeyboardEvent) {
+  const step = event.shiftKey ? 32 : 8
+
+  if (event.key === 'ArrowLeft') {
+    event.preventDefault()
+    uiStore.setOutlineWidth(uiStore.outlineWidth - step)
+  } else if (event.key === 'ArrowRight') {
+    event.preventDefault()
+    uiStore.setOutlineWidth(uiStore.outlineWidth + step)
+  }
+}
+
+function resetOutlineWidth() {
+  uiStore.setOutlineWidth(OUTLINE_WIDTH_DEFAULT)
+}
+
 onMounted(() => {
   window.addEventListener('pointerdown', onWindowPointerDown)
   window.addEventListener('blur', onWindowBlur)
@@ -377,6 +426,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   stopDragging()
+  onResizeEnd()
   window.removeEventListener('pointerdown', onWindowPointerDown)
   window.removeEventListener('blur', onWindowBlur)
 })
@@ -384,7 +434,10 @@ onBeforeUnmount(() => {
 
 <template>
   <aside
-    class="flex h-full w-64 shrink-0 flex-col border-r border-border bg-card text-card-foreground"
+    ref="panelRef"
+    class="relative flex h-full shrink-0 flex-col border-r border-border bg-card text-card-foreground"
+    :style="{ width: `${uiStore.outlineWidth}px` }"
+    :data-outline-width="uiStore.outlineWidth"
     data-outline-panel
   >
     <div class="flex h-9 shrink-0 items-center justify-between border-b border-border px-3">
@@ -465,5 +518,21 @@ onBeforeUnmount(() => {
         <span class="min-w-0 flex-1 truncate">{{ item.label }}</span>
       </button>
     </div>
+
+    <div
+      class="absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize touch-none select-none hover:bg-sky-400/30 focus-visible:bg-sky-400/40 focus-visible:outline-none"
+      :class="{ 'bg-sky-400/40': resizing }"
+      role="separator"
+      aria-orientation="vertical"
+      :aria-label="t('outline.resize')"
+      :aria-valuemin="OUTLINE_WIDTH_MIN"
+      :aria-valuemax="OUTLINE_WIDTH_MAX"
+      :aria-valuenow="uiStore.outlineWidth"
+      tabindex="0"
+      data-outline-resize
+      @pointerdown.stop.prevent="onResizeStart"
+      @dblclick="resetOutlineWidth"
+      @keydown="onResizeKeyDown"
+    />
   </aside>
 </template>
