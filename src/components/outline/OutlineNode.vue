@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronDown, ChevronRight } from '@lucide/vue'
+import { ChevronDown, ChevronRight, Link2, StickyNote } from '@lucide/vue'
 import { computed, nextTick, ref, watch } from 'vue'
 
 import type { TopicNode } from '@/domain/model/types'
@@ -17,6 +17,8 @@ const { t } = useI18n()
 
 const hasChildren = computed(() => props.node.children.length > 0)
 const isCollapsed = computed(() => props.node.collapsed)
+const hasNotes = computed(() => Boolean(props.node.notes?.trim()))
+const hasLink = computed(() => Boolean(props.node.hyperlink?.trim()))
 const isEditing = computed(
   () => docStore.editingNodeId === props.node.id && docStore.editingSource === 'outline',
 )
@@ -74,14 +76,16 @@ function cancel() {
 }
 
 function onEditorKeydown(event: KeyboardEvent) {
-  event.stopPropagation()
-
   if (event.key === 'Enter' && !event.shiftKey) {
     event.preventDefault()
+    event.stopPropagation()
     commit()
   } else if (event.key === 'Escape') {
     event.preventDefault()
+    event.stopPropagation()
     cancel()
+  } else if (event.key === 'Tab') {
+    event.stopPropagation()
   }
 }
 </script>
@@ -127,9 +131,26 @@ function onEditorKeydown(event: KeyboardEvent) {
         @click.stop
         @dblclick.stop
       />
-      <span v-else class="truncate" :class="{ 'text-muted-foreground': !node.title }">
+      <span
+        v-else
+        class="min-w-0 flex-1 truncate"
+        :class="{ 'text-muted-foreground': !node.title }"
+      >
         {{ node.title || t('topic.untitled') }}
       </span>
+
+      <StickyNote
+        v-if="hasNotes"
+        class="size-3 shrink-0 text-muted-foreground"
+        :title="t('topic.hasNotes')"
+        data-outline-indicator="notes"
+      />
+      <Link2
+        v-if="hasLink"
+        class="size-3 shrink-0 text-sky-500"
+        :title="t('topic.hasLink')"
+        data-outline-indicator="link"
+      />
     </div>
 
     <OutlineNode

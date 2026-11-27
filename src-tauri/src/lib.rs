@@ -32,6 +32,12 @@ fn build_menu<R: Runtime>(app: &tauri::AppHandle<R>, locale: &str) -> tauri::Res
     let edit_label = if english { "Edit" } else { "编辑" };
     let undo_label = if english { "Undo" } else { "撤销" };
     let redo_label = if english { "Redo" } else { "重做" };
+    let cut_label = if english { "Cut" } else { "剪切" };
+    let copy_label = if english { "Copy" } else { "复制" };
+    let paste_label = if english { "Paste" } else { "粘贴" };
+    let duplicate_label = if english { "Duplicate" } else { "创建副本" };
+    let find_label = if english { "Find…" } else { "查找…" };
+    let replace_label = if english { "Replace…" } else { "替换…" };
     let help_label = if english { "Help" } else { "帮助" };
     let quick_start_label = if english { "Quick Start" } else { "快速入门" };
     let about_label = if english { "About Zmind" } else { "关于 Zmind" };
@@ -56,6 +62,15 @@ fn build_menu<R: Runtime>(app: &tauri::AppHandle<R>, locale: &str) -> tauri::Res
         true,
         Some("CmdOrCtrl+Shift+Z"),
     )?;
+    let cut_item = MenuItem::with_id(app, "cut", cut_label, true, Some("CmdOrCtrl+X"))?;
+    let copy_item = MenuItem::with_id(app, "copy", copy_label, true, Some("CmdOrCtrl+C"))?;
+    let paste_item = MenuItem::with_id(app, "paste", paste_label, true, Some("CmdOrCtrl+V"))?;
+    let duplicate_item =
+        MenuItem::with_id(app, "duplicate", duplicate_label, true, Some("CmdOrCtrl+D"))?;
+    let find_item = MenuItem::with_id(app, "find", find_label, true, Some("CmdOrCtrl+F"))?;
+    let replace_item = MenuItem::with_id(app, "replace", replace_label, true, Some("CmdOrCtrl+H"))?;
+    let edit_separator_one = PredefinedMenuItem::separator(app)?;
+    let edit_separator_two = PredefinedMenuItem::separator(app)?;
     let quick_start_item =
         MenuItem::with_id(app, "quick-start", quick_start_label, true, None::<&str>)?;
     let about_item = MenuItem::with_id(app, "about", about_label, true, None::<&str>)?;
@@ -73,7 +88,23 @@ fn build_menu<R: Runtime>(app: &tauri::AppHandle<R>, locale: &str) -> tauri::Res
             &exit_item,
         ],
     )?;
-    let edit_menu = Submenu::with_items(app, edit_label, true, &[&undo_item, &redo_item])?;
+    let edit_menu = Submenu::with_items(
+        app,
+        edit_label,
+        true,
+        &[
+            &undo_item,
+            &redo_item,
+            &edit_separator_one,
+            &cut_item,
+            &copy_item,
+            &paste_item,
+            &duplicate_item,
+            &edit_separator_two,
+            &find_item,
+            &replace_item,
+        ],
+    )?;
     let help_menu = Submenu::with_items(
         app,
         help_label,

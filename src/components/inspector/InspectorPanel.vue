@@ -7,6 +7,7 @@ import { useDocumentStore } from '@/stores/document'
 import { useUiStore } from '@/stores/ui'
 
 import MarkerPanel from './MarkerPanel.vue'
+import NotesPanel from './NotesPanel.vue'
 import StylePanel from './StylePanel.vue'
 import ThemePanel from './ThemePanel.vue'
 
@@ -16,6 +17,7 @@ const { t } = useI18n()
 
 const tabs = [
   { value: 'style', labelKey: 'inspector.style' },
+  { value: 'notes', labelKey: 'inspector.notes' },
   { value: 'theme', labelKey: 'inspector.theme' },
   { value: 'markers', labelKey: 'inspector.markers' },
 ] as const
@@ -68,6 +70,7 @@ const tabs = [
 
     <div class="min-h-0 flex-1 overflow-auto">
       <StylePanel v-if="uiStore.inspectorTab === 'style'" />
+      <NotesPanel v-else-if="uiStore.inspectorTab === 'notes'" />
       <MarkerPanel v-else-if="uiStore.inspectorTab === 'markers'" />
       <ThemePanel v-else />
     </div>

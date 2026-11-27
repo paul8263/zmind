@@ -28,3 +28,28 @@ export function isDescendant(root: TopicNode, ancestorId: string, nodeId: string
 
   return findNode(ancestor, nodeId) !== null
 }
+
+/** Returns ancestor ids ordered from the root down to the node's parent. */
+export function findAncestorIds(root: TopicNode, id: string): string[] {
+  if (root.id === id) return []
+
+  const path: string[] = []
+
+  const walk = (node: TopicNode): boolean => {
+    for (const child of node.children) {
+      if (child.id === id) {
+        path.push(node.id)
+        return true
+      }
+
+      if (walk(child)) {
+        path.push(node.id)
+        return true
+      }
+    }
+
+    return false
+  }
+
+  return walk(root) ? path.reverse() : []
+}

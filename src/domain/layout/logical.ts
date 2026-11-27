@@ -2,7 +2,7 @@ import type { MindMapSheet, Structure, TopicNode } from '@/domain/model/types'
 import type { MarkerLayout } from '@/domain/markers/layout'
 import { CLASSIC_THEME, type MindMapTheme } from '@/domain/theme'
 
-import { measureNodeSize } from './measure'
+import { measureNodeSize, nodeIndicators, type NodeIndicators } from './measure'
 import type { NodeVisualStyle } from './style'
 
 export const H_GAP = 64
@@ -30,6 +30,7 @@ export interface LayoutNode {
   branchColor: string
   visual: NodeVisualStyle
   markerLayout: MarkerLayout | null
+  indicators: NodeIndicators
 }
 
 export interface Connection {
@@ -62,6 +63,7 @@ interface MeasuredNode {
   visual: NodeVisualStyle
   children: MeasuredNode[]
   markerLayout: MarkerLayout | null
+  indicators: NodeIndicators
 }
 
 function childrenBlockHeight(children: MeasuredNode[]): number {
@@ -79,7 +81,8 @@ function childrenBlockWidth(children: MeasuredNode[]): number {
 }
 
 function measureSubtree(node: TopicNode, depth: number, orientation: Orientation): MeasuredNode {
-  const size = measureNodeSize(node.title, depth, node.style, node.markers)
+  const indicators = nodeIndicators(node)
+  const size = measureNodeSize(node.title, depth, node.style, node.markers, indicators)
   const children = node.collapsed
     ? []
     : node.children.map((child) => measureSubtree(child, depth + 1, orientation))
@@ -96,6 +99,7 @@ function measureSubtree(node: TopicNode, depth: number, orientation: Orientation
       height: size.height,
       visual: size.visual,
       markerLayout: size.markerLayout,
+      indicators: size.indicators,
       subtreeWidth: Math.max(size.width, blockWidth),
       subtreeHeight: size.height + (children.length ? ORG_V_GAP + maxChildHeight : 0),
       children,
@@ -113,6 +117,7 @@ function measureSubtree(node: TopicNode, depth: number, orientation: Orientation
     height: size.height,
     visual: size.visual,
     markerLayout: size.markerLayout,
+    indicators: size.indicators,
     subtreeWidth: size.width + (children.length ? H_GAP + maxChildWidth : 0),
     subtreeHeight: Math.max(size.height, blockHeight),
     children,
@@ -140,6 +145,7 @@ function createLayoutNode(
     branchColor,
     visual: measured.visual,
     markerLayout: measured.markerLayout,
+    indicators: measured.indicators,
   }
 }
 

@@ -9,12 +9,18 @@ import { resolveTheme } from '@/domain/theme'
 
 import TopicNodeView from './TopicNodeView.vue'
 
-function thirdLevelNode(shape?: 'underline', markers?: Marker[]) {
+function thirdLevelNode(
+  shape?: 'underline',
+  markers?: Marker[],
+  extras?: { notes?: string; hyperlink?: string },
+) {
   const doc = createBlankSheet()
   const child = createTopic('Child')
   const grandchild = createTopic('Tab 创建子主题')
   if (shape) grandchild.style = { shape }
   if (markers) grandchild.markers = markers
+  if (extras?.notes) grandchild.notes = extras.notes
+  if (extras?.hyperlink) grandchild.hyperlink = extras.hyperlink
   child.children.push(grandchild)
   doc.root.children.push(child)
 
@@ -123,5 +129,47 @@ describe('TopicNodeView', () => {
     await wrapper.trigger('contextmenu')
 
     expect(wrapper.emitted('contextmenu')?.[0]?.[0]).toBe(node.id)
+  })
+
+  it('renders note and link indicators and emits their actions', async () => {
+    const node = thirdLevelNode(undefined, undefined, {
+      notes: 'remember this',
+      hyperlink: 'https://example.com',
+    })
+    const wrapper = mount(TopicNodeView, {
+      props: {
+        node,
+        selected: false,
+        editing: false,
+        theme: resolveTheme('classic'),
+      },
+      global: { plugins: [pinia] },
+    })
+
+    const notes = wrapper.find('[data-node-indicator="notes"]')
+    const link = wrapper.find('[data-node-indicator="link"]')
+    expect(notes.exists()).toBe(true)
+    expect(link.exists()).toBe(true)
+
+    await notes.trigger('click')
+    await link.trigger('click')
+
+    expect(wrapper.emitted('openNotes')?.[0]?.[0]).toBe(node.id)
+    expect(wrapper.emitted('openLink')?.[0]?.[0]).toBe(node.id)
+  })
+
+  it('hides indicators while editing', () => {
+    const node = thirdLevelNode(undefined, undefined, { notes: 'note' })
+    const wrapper = mount(TopicNodeView, {
+      props: {
+        node,
+        selected: true,
+        editing: true,
+        theme: resolveTheme('classic'),
+      },
+      global: { plugins: [pinia] },
+    })
+
+    expect(wrapper.find('[data-node-indicators]').exists()).toBe(false)
   })
 })

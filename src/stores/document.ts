@@ -20,13 +20,17 @@ import {
   toggleCollapse,
 } from '@/domain/commands/tree'
 import {
+  cloneTopicForest,
+  insertTopicForest,
+} from '@/domain/commands/clipboard'
+import {
   createBlankSheet,
   createDemoSheet,
   createId,
   createTopic,
   createWorkbookFromSheet,
 } from '@/domain/model/document'
-import { findNode, isDescendant } from '@/domain/model/tree'
+import { findAncestorIds, findNode, findParent, isDescendant } from '@/domain/model/tree'
 import type {
   Marker,
   MarkerType,
@@ -36,6 +40,7 @@ import type {
   Structure,
   TopicNode,
 } from '@/domain/model/types'
+import { nodeHyperlink } from '@/domain/links'
 import { toggleMarkerInList } from '@/domain/markers/catalog'
 import { translate } from '@/i18n'
 
@@ -46,6 +51,13 @@ type SheetMutator = (draft: Draft<MindMapSheet>) => void
 interface HistoryEntry {
   patches: Patch[]
   inverse: Patch[]
+  mergeKey?: string
+  at: number
+}
+
+interface MutateOptions {
+  mergeKey?: string
+  mergeWindow?: number
 }
 
 interface SheetHistory {
@@ -116,7 +128,7 @@ export const useDocumentStore = defineStore('document', {
     replaceSheet(id: string, sheet: MindMapSheet) {
       this.workbook.sheets = this.workbook.sheets.map((item) => (item.id === id ? sheet : item))
     },
-    mutate(fn: SheetMutator): boolean {
+    mutate(fn: SheetMutator, options: MutateOptions = {}): boolean {
       const sheet = this.doc
       const [next, patches, inverse] = produceWithPatches(toRaw(sheet), fn)
       if (patches.length === 0) return false
@@ -131,8 +143,32 @@ export const useDocumentStore = defineStore('document', {
       this.workbook.updatedAt = now
 
       const history = this.historyFor(sheet.id)
-      history.undo.push(markRaw({ patches, inverse }))
-      if (history.undo.length > HISTORY_LIMIT) history.undo.shift()
+      const nowMs = Date.now()
+      const last = history.undo[history.undo.length - 1]
+      const mergeWindow = options.mergeWindow ?? 1500
+
+      if (
+        options.mergeKey &&
+        last &&
+        last.mergeKey === options.mergeKey &&
+        history.redo.length === 0 &&
+        nowMs - last.at <= mergeWindow
+      ) {
+        last.patches = [...last.patches, ...patches]
+        last.inverse = [...inverse, ...last.inverse]
+        last.at = nowMs
+      } else {
+        history.undo.push(
+          markRaw({
+            patches,
+            inverse,
+            mergeKey: options.mergeKey,
+            at: nowMs,
+          }),
+        )
+        if (history.undo.length > HISTORY_LIMIT) history.undo.shift()
+      }
+
       history.redo = []
       this.revision += 1
       return true
@@ -267,6 +303,113 @@ export const useDocumentStore = defineStore('document', {
 
       if (parentId) this.selectedNodeId = parentId
       if (this.editingNodeId === targetId) this.editingNodeId = null
+    },
+    pasteTopicForest(nodes: TopicNode[], targetId?: string): boolean {
+      if (nodes.length === 0) return false
+
+      const target = targetId ?? this.selectedNodeId ?? this.doc.root.id
+      if (!findNode(this.doc.root, target)) return false
+
+      let inserted = 0
+      this.mutate((draft) => {
+        inserted = insertTopicForest(draft, target, Number.MAX_SAFE_INTEGER, nodes)
+      })
+
+      if (inserted === 0) return false
+
+      this.selectedNodeId = nodes[0].id
+      this.editingNodeId = null
+      return true
+    },
+    duplicateNode(nodeId?: string): boolean {
+      const targetId = nodeId ?? this.selectedNodeId
+      if (!targetId || targetId === this.doc.root.id) return false
+
+      const parent = findParent(this.doc.root, targetId)
+      if (!parent) return false
+
+      const index = parent.children.findIndex((child) => child.id === targetId)
+      if (index < 0) return false
+
+      return this.duplicateInto(targetId, parent.id, index + 1)
+    },
+    duplicateInto(nodeId: string, parentId: string, index: number): boolean {
+      if (nodeId === this.doc.root.id) return false
+      if (nodeId === parentId || isDescendant(this.doc.root, nodeId, parentId)) return false
+
+      const node = findNode(this.doc.root, nodeId)
+      if (!node) return false
+
+      const clone = cloneTopicForest([node])[0]
+      let inserted = 0
+      this.mutate((draft) => {
+        inserted = insertTopicForest(draft, parentId, index, [clone])
+      })
+
+      if (inserted === 0) return false
+
+      this.selectedNodeId = clone.id
+      this.editingNodeId = null
+      return true
+    },
+    revealNode(nodeId: string): boolean {
+      if (!findNode(this.doc.root, nodeId)) return false
+
+      const ancestors = findAncestorIds(this.doc.root, nodeId)
+      const collapsed = ancestors.filter((id) => findNode(this.doc.root, id)?.collapsed)
+      if (collapsed.length === 0) return true
+
+      this.mutate(
+        (draft) => {
+          for (const id of ancestors) {
+            const ancestor = findNode(draft.root, id)
+            if (ancestor) ancestor.collapsed = false
+          }
+        },
+        { mergeKey: 'reveal', mergeWindow: 2000 },
+      )
+
+      return true
+    },
+    setNotes(nodeId: string, notes: string) {
+      const next = notes.trim() ? notes : ''
+      this.mutate(
+        (draft) => {
+          const node = findNode(draft.root, nodeId)
+          if (!node) return
+
+          if (next) node.notes = next
+          else delete node.notes
+        },
+        { mergeKey: `notes:${nodeId}`, mergeWindow: 1500 },
+      )
+    },
+    setHyperlink(nodeId: string, hyperlink: string | null) {
+      const next = hyperlink?.trim() ?? ''
+      this.mutate((draft) => {
+        const node = findNode(draft.root, nodeId)
+        if (!node) return
+
+        if (next) node.hyperlink = next
+        else delete node.hyperlink
+      })
+    },
+    setNodeHyperlink(nodeId: string, targetNodeId: string) {
+      this.setHyperlink(nodeId, nodeHyperlink(this.doc.id, targetNodeId))
+    },
+    replaceTitles(updates: Array<{ nodeId: string; title: string }>): boolean {
+      if (updates.length === 0) return false
+
+      const fallback = translate(useUiStore().locale, 'topic.untitled')
+      return this.mutate((draft) => {
+        for (const update of updates) {
+          const node = findNode(draft.root, update.nodeId)
+          if (!node) continue
+
+          const next = update.title.trim() || fallback
+          if (node.title !== next) node.title = next
+        }
+      })
     },
     rename(nodeId: string, title: string) {
       const nextTitle = title.trim() || translate(useUiStore().locale, 'topic.untitled')

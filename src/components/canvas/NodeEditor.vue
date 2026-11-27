@@ -33,14 +33,16 @@ function cancel() {
 }
 
 function onKeydown(event: KeyboardEvent) {
-  event.stopPropagation()
-
   if (event.key === 'Enter' && !event.shiftKey) {
     event.preventDefault()
+    event.stopPropagation()
     commit()
   } else if (event.key === 'Escape') {
     event.preventDefault()
+    event.stopPropagation()
     cancel()
+  } else if (event.key === 'Tab') {
+    event.stopPropagation()
   }
 }
 </script>

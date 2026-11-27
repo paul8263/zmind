@@ -1,8 +1,32 @@
-import type { Marker, NodeStyle } from '@/domain/model/types'
+import type { Marker, NodeStyle, TopicNode } from '@/domain/model/types'
 import { MARKER_TEXT_GAP, layoutMarkerRow, type MarkerLayout } from '@/domain/markers/layout'
 
 import { borderMetrics } from './border'
 import { getEffectiveFont, type NodeVisualStyle } from './style'
+
+export const INDICATOR_SIZE = 12
+export const INDICATOR_GAP = 4
+
+export interface NodeIndicators {
+  notes: boolean
+  link: boolean
+}
+
+export function nodeIndicators(node: Pick<TopicNode, 'notes' | 'hyperlink'>): NodeIndicators {
+  return {
+    notes: Boolean(node.notes?.trim()),
+    link: Boolean(node.hyperlink?.trim()),
+  }
+}
+
+export function indicatorWidth(indicators: NodeIndicators | null | undefined): number {
+  if (!indicators) return 0
+
+  const count = Number(indicators.notes) + Number(indicators.link)
+  if (count === 0) return 0
+
+  return count * INDICATOR_SIZE + (count - 1) * INDICATOR_GAP + INDICATOR_GAP
+}
 
 let context: CanvasRenderingContext2D | null | undefined
 const widthCache = new Map<string, number>()
@@ -77,6 +101,7 @@ export interface MeasuredNodeSize {
   lines: string[]
   visual: NodeVisualStyle
   markerLayout: MarkerLayout | null
+  indicators: NodeIndicators
 }
 
 export function measureNodeSize(
@@ -84,6 +109,7 @@ export function measureNodeSize(
   depth: number,
   nodeStyle?: NodeStyle,
   markers?: Marker[],
+  indicators?: NodeIndicators,
 ): MeasuredNodeSize {
   const { fontSize, fontWeight, font, visual } = getEffectiveFont(depth, nodeStyle)
   const effectiveVisual: NodeVisualStyle = { ...visual, fontSize, fontWeight }
@@ -94,10 +120,12 @@ export function measureNodeSize(
   const contentMaxWidth = visual.maxWidth - visual.paddingX * 2 - borders.horizontal
   const markerLayout = layoutMarkerRow(markers ?? [])
   const markerWidth = markerLayout ? markerLayout.width + MARKER_TEXT_GAP : 0
-  const textMaxWidth = Math.max(40, contentMaxWidth - markerWidth)
+  const resolvedIndicators: NodeIndicators = indicators ?? { notes: false, link: false }
+  const indicatorsWidth = indicatorWidth(resolvedIndicators)
+  const textMaxWidth = Math.max(40, contentMaxWidth - markerWidth - indicatorsWidth)
   const lines = wrapText(title, textMaxWidth, font)
   const textWidth = lines.reduce((max, line) => Math.max(max, measureTextWidth(line, font)), 0)
-  const contentWidth = markerWidth + textWidth
+  const contentWidth = markerWidth + textWidth + indicatorsWidth
   const width = Math.min(
     visual.maxWidth,
     Math.max(visual.minWidth, contentWidth + visual.paddingX * 2 + borders.horizontal),
@@ -115,5 +143,6 @@ export function measureNodeSize(
     lines,
     visual: effectiveVisual,
     markerLayout,
+    indicators: resolvedIndicators,
   }
 }

@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import {
+  ClipboardPaste,
+  Copy,
+  CopyPlus,
   CornerDownRight,
+  ExternalLink,
   Keyboard as KeyboardIcon,
   ListPlus,
   Maximize,
@@ -8,6 +12,9 @@ import {
   Pencil,
   Plus,
   RotateCcw,
+  Scissors,
+  Search,
+  StickyNote,
   Tags,
   Trash2,
   X,
@@ -26,20 +33,27 @@ import {
 
 import { Button } from '@/components/ui/button'
 import { useLayout } from '@/composables/useLayout'
+import { useNodeClipboard } from '@/composables/useNodeClipboard'
+import { useNodeNavigation } from '@/composables/useNodeNavigation'
 import { cullLayout } from '@/domain/layout/culling'
 import { resolveDropTarget, type DropTarget } from '@/domain/layout/drop'
 import type { LayoutNode } from '@/domain/layout/logical'
 import { buildDropPreview, type DropPreview } from '@/domain/layout/preview'
 import { resolveNodeStyle } from '@/domain/layout/style'
+import type { TextRange } from '@/domain/search/search'
 import { SHORTCUT_GROUPS } from '@/domain/shortcuts'
 import { useI18n } from '@/i18n'
+import { runCommand } from '@/lib/commandBus'
 import { hasOpenTransientOverlay } from '@/lib/transientOverlay'
+import { useClipboardStore } from '@/stores/clipboard'
 import { useDocumentStore } from '@/stores/document'
+import { useSearchStore } from '@/stores/search'
 import { useUiStore } from '@/stores/ui'
 import { useViewportStore } from '@/stores/viewport'
 
 import ConnectionLayer from './ConnectionLayer.vue'
 import EmptyCanvasState from './EmptyCanvasState.vue'
+import SearchBar from '../search/SearchBar.vue'
 import TopicNodeView from './TopicNodeView.vue'
 
 interface DragState {
@@ -52,6 +66,7 @@ interface DragState {
   worldX: number
   worldY: number
   active: boolean
+  copy: boolean
   target: DropTarget | null
 }
 
@@ -77,8 +92,15 @@ interface ContextMenuItem {
 const docStore = useDocumentStore()
 const uiStore = useUiStore()
 const viewportStore = useViewportStore()
+const clipboard = useNodeClipboard()
+const clipboardStore = useClipboardStore()
+const searchStore = useSearchStore()
+const { openLink } = useNodeNavigation()
 const { theme, layout } = useLayout()
 const { t } = useI18n()
+
+const EMPTY_RANGES: TextRange[] = []
+const EMPTY_IDS = new Set<string>()
 
 const containerRef = ref<HTMLDivElement | null>(null)
 const drag = ref<DragState | null>(null)
@@ -123,7 +145,7 @@ const renderLayout = computed(() => {
 const visibleNodes = computed(() => {
   const nodes = renderLayout.value.nodes
   const draggedId = drag.value?.active ? drag.value.nodeId : null
-  if (!dropPreview.value || !draggedId) return nodes
+  if (!dropPreview.value || dropPreview.value.mode !== 'move' || !draggedId) return nodes
   return nodes.filter((node) => node.id !== draggedId)
 })
 const isEmpty = computed(() => docStore.doc.root.children.length === 0 && !docStore.editingNodeId)
@@ -135,12 +157,50 @@ const contextMenuStyle = computed(() => ({
   left: `${contextMenu.value?.x ?? 0}px`,
   top: `${contextMenu.value?.y ?? 0}px`,
 }))
+const searchOpen = computed(() => searchStore.open)
+const activeSearchId = computed(() => (searchStore.open ? searchStore.activeMatchId : null))
+const searchMatchIds = computed(() => (searchStore.open ? searchStore.matchIds : EMPTY_IDS))
+const searchTitleRanges = computed(() =>
+  searchStore.open ? searchStore.titleRangesById : new Map<string, TextRange[]>(),
+)
+
+function searchStateFor(id: string): 'none' | 'match' | 'active' {
+  if (!searchOpen.value) return 'none'
+  if (activeSearchId.value === id) return 'active'
+  return searchMatchIds.value.has(id) ? 'match' : 'none'
+}
+
+function titleRangesFor(id: string): TextRange[] {
+  return searchTitleRanges.value.get(id) ?? EMPTY_RANGES
+}
+
+function rangesSignature(id: string): string {
+  return titleRangesFor(id)
+    .map((range) => `${range.start}-${range.end}`)
+    .join(',')
+}
+
 const contextMenuItems = computed<ContextMenuItem[]>(() => {
   const state = contextMenu.value
   if (!state) return []
 
   if (state.kind === 'canvas') {
     const items: ContextMenuItem[] = [
+      {
+        id: 'paste',
+        label: t('context.paste'),
+        shortcut: 'Ctrl+V',
+        icon: ClipboardPaste,
+        disabled: !clipboardStore.hasContent,
+        action: () => void clipboard.paste(),
+      },
+      {
+        id: 'find',
+        label: t('context.find'),
+        shortcut: 'Ctrl+F',
+        icon: Search,
+        action: () => searchStore.openFind(),
+      },
       {
         id: 'fit',
         label: t('canvas.fit'),
@@ -173,8 +233,9 @@ const contextMenuItems = computed<ContextMenuItem[]>(() => {
 
   const isRoot = node.parentId === null
   const hasChildren = node.node.children.length > 0
+  const hasLink = Boolean(node.node.hyperlink)
 
-  return [
+  const items: ContextMenuItem[] = [
     {
       id: 'edit',
       label: t('context.edit'),
@@ -197,6 +258,59 @@ const contextMenuItems = computed<ContextMenuItem[]>(() => {
       disabled: isRoot,
       action: () => docStore.addSiblingTo(node.id),
     },
+    {
+      id: 'copy',
+      label: t('context.copy'),
+      shortcut: 'Ctrl+C',
+      icon: Copy,
+      disabled: isRoot,
+      action: () => clipboard.copy(node.id),
+    },
+    {
+      id: 'cut',
+      label: t('context.cut'),
+      shortcut: 'Ctrl+X',
+      icon: Scissors,
+      disabled: isRoot,
+      action: () => clipboard.cut(node.id),
+    },
+    {
+      id: 'paste',
+      label: t('context.paste'),
+      shortcut: 'Ctrl+V',
+      icon: ClipboardPaste,
+      disabled: !clipboardStore.hasContent,
+      action: () => void clipboard.paste(node.id),
+    },
+    {
+      id: 'duplicate',
+      label: t('context.duplicate'),
+      shortcut: 'Ctrl+D',
+      icon: CopyPlus,
+      disabled: isRoot,
+      action: () => clipboard.duplicate(node.id),
+    },
+    {
+      id: 'notes',
+      label: t('context.notes'),
+      icon: StickyNote,
+      action: () => {
+        docStore.select(node.id)
+        uiStore.openNotes()
+      },
+    },
+  ]
+
+  if (hasLink) {
+    items.push({
+      id: 'open-link',
+      label: t('context.openLink'),
+      icon: ExternalLink,
+      action: () => onOpenLink(node.id),
+    })
+  }
+
+  items.push(
     {
       id: 'markers',
       label: t('context.markers'),
@@ -223,7 +337,9 @@ const contextMenuItems = computed<ContextMenuItem[]>(() => {
       danger: true,
       action: () => docStore.remove(node.id),
     },
-  ]
+  )
+
+  return items
 })
 
 const dragNode = computed(() => {
@@ -344,6 +460,8 @@ function nodeMemo(node: LayoutNode) {
     node.node.children.length,
     node.node.style,
     node.node.markers,
+    node.node.notes,
+    node.node.hyperlink,
     node.markerLayout,
     node.depth,
     node.x,
@@ -354,6 +472,9 @@ function nodeMemo(node: LayoutNode) {
     docStore.selectedNodeId === node.id,
     docStore.editingNodeId === node.id && docStore.editingSource === 'canvas',
     drag.value?.active === true && drag.value.nodeId === node.id,
+    searchStateFor(node.id),
+    rangesSignature(node.id),
+    uiStore.locale,
     theme.value,
   ]
 }
@@ -368,8 +489,10 @@ function toWorld(clientX: number, clientY: number) {
   }
 }
 
-function dropTargetKey(target: DropTarget | null): string | null {
-  return target ? `${target.nodeId}|${target.newParentId}|${target.index}|${target.mode}` : null
+function dropTargetKey(target: DropTarget | null, mode: 'move' | 'copy' = 'move'): string | null {
+  return target
+    ? `${target.nodeId}|${target.newParentId}|${target.index}|${target.mode}|${mode}`
+    : null
 }
 
 function clearDropPreview() {
@@ -381,7 +504,8 @@ function clearDropPreview() {
 function refreshDropPreview() {
   const state = drag.value
   const target = state?.target ?? null
-  const key = dropTargetKey(target)
+  const mode = state?.copy ? 'copy' : 'move'
+  const key = dropTargetKey(target, mode)
 
   if (key === previewKey) return
   previewKey = key
@@ -396,7 +520,7 @@ function refreshDropPreview() {
     return
   }
 
-  const preview = buildDropPreview(toRaw(docStore.doc), theme.value, state.nodeId, target)
+  const preview = buildDropPreview(toRaw(docStore.doc), theme.value, state.nodeId, target, { mode })
   previewCache.set(key, preview)
   dropPreview.value = preview
 }
@@ -580,6 +704,7 @@ function onNodeDragStart(id: string, event: PointerEvent) {
     worldX: point.x,
     worldY: point.y,
     active: false,
+    copy: false,
     target: null,
   }
   containerRef.value?.focus({ preventScroll: true })
@@ -592,6 +717,7 @@ function updateDrag(event: PointerEvent) {
   const point = toWorld(event.clientX, event.clientY)
   state.worldX = point.x
   state.worldY = point.y
+  state.copy = event.altKey
 
   if (!state.active) {
     const distance = Math.hypot(event.clientX - state.startX, event.clientY - state.startY)
@@ -616,8 +742,12 @@ function finishDrag() {
   if (!state) return false
 
   if (state.active && state.target) {
-    docStore.move(state.nodeId, state.target.newParentId, state.target.index)
-    docStore.select(state.nodeId)
+    if (state.copy) {
+      clipboard.copyInto(state.nodeId, state.target.newParentId, state.target.index)
+    } else {
+      docStore.move(state.nodeId, state.target.newParentId, state.target.index)
+      docStore.select(state.nodeId)
+    }
   }
 
   drag.value = null
@@ -783,8 +913,44 @@ function onKeyDown(event: KeyboardEvent) {
   }
 
   if (isEditableTarget(event.target) || docStore.editingNodeId) return
+  if (event.isComposing || event.defaultPrevented) return
 
   const mod = event.ctrlKey || event.metaKey
+
+  if (mod) {
+    const key = event.key.toLowerCase()
+
+    if (key === 'c') {
+      event.preventDefault()
+      runCommand('copy', () => clipboard.copy())
+      return
+    }
+    if (key === 'x') {
+      event.preventDefault()
+      runCommand('cut', () => clipboard.cut())
+      return
+    }
+    if (key === 'v') {
+      event.preventDefault()
+      runCommand('paste', () => void clipboard.paste())
+      return
+    }
+    if (key === 'd') {
+      event.preventDefault()
+      runCommand('duplicate', () => clipboard.duplicate())
+      return
+    }
+    if (key === 'f') {
+      event.preventDefault()
+      runCommand('find', () => searchStore.openFind())
+      return
+    }
+    if (key === 'h') {
+      event.preventDefault()
+      runCommand('replace', () => searchStore.openReplace())
+      return
+    }
+  }
 
   if (event.key === '?' || (mod && event.key === '/')) {
     event.preventDefault()
@@ -825,7 +991,8 @@ function onKeyDown(event: KeyboardEvent) {
       break
     case 'Escape':
       event.preventDefault()
-      docStore.clearSelection()
+      if (searchStore.open) searchStore.close()
+      else docStore.clearSelection()
       break
     case 'ArrowLeft':
       event.preventDefault()
@@ -935,6 +1102,24 @@ function onCancel() {
   docStore.stopEditing()
 }
 
+function onOpenNotes(id: string) {
+  docStore.select(id)
+  uiStore.openNotes()
+}
+
+function onOpenLink(id: string) {
+  docStore.select(id)
+  const node = layout.value.byId.get(id)
+  const hyperlink = node?.node.hyperlink
+  if (!hyperlink) return
+
+  void openLink(hyperlink).then((result) => {
+    if (result === 'missing' || result === 'invalid' || result === 'error') {
+      uiStore.openNotes()
+    }
+  })
+}
+
 function closeShortcuts() {
   shortcutsOpen.value = false
   nextTick(() => containerRef.value?.focus({ preventScroll: true }))
@@ -957,8 +1142,14 @@ watch(
   (sheetId, previousId) => {
     if (previousId) viewportStore.remember(previousId)
     closeContextMenu()
+    searchStore.close()
     if (!viewportStore.recall(sheetId)) nextTick(() => fitToView())
   },
+)
+
+watch(
+  () => docStore.workbook.id,
+  () => searchStore.close(),
 )
 
 watch([() => uiStore.outlineOpen, () => uiStore.inspectorOpen], () => nextTick(() => fitToView()))
@@ -1022,6 +1213,8 @@ onBeforeUnmount(() => {
         :editing="docStore.editingNodeId === node.id && docStore.editingSource === 'canvas'"
         :dragging="drag?.active && drag.nodeId === node.id"
         :theme="theme"
+        :search-state="searchStateFor(node.id)"
+        :title-ranges="titleRangesFor(node.id)"
         @select="onSelect"
         @edit="onEdit"
         @toggle="onToggle"
@@ -1029,6 +1222,8 @@ onBeforeUnmount(() => {
         @commit="onCommit"
         @cancel="onCancel"
         @contextmenu="onNodeContextMenu"
+        @open-notes="onOpenNotes"
+        @open-link="onOpenLink"
       />
 
       <div
@@ -1053,8 +1248,14 @@ onBeforeUnmount(() => {
         v-if="drag?.active && dragNode"
         class="pointer-events-none absolute z-20 flex items-center justify-center border-2 text-center opacity-90 shadow-xl"
         :style="ghostStyle"
+        :data-drag-copy="drag.copy ? 'true' : undefined"
         data-drag-ghost
       >
+        <span
+          v-if="drag.copy"
+          class="absolute -top-2 -right-2 flex size-4 items-center justify-center rounded-full bg-sky-500 text-[10px] font-bold text-white"
+          >+</span
+        >
         <span class="w-full break-words whitespace-pre-wrap">
           {{ dragNode.node.title || t('topic.untitled') }}
         </span>
@@ -1141,6 +1342,8 @@ onBeforeUnmount(() => {
     >
       {{ t('canvas.hint') }}
     </div>
+
+    <SearchBar />
 
     <div
       v-if="shortcutsOpen"

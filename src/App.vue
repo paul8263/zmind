@@ -29,18 +29,24 @@ import OutlinePanel from '@/components/outline/OutlinePanel.vue'
 import SheetBar from '@/components/sheets/SheetBar.vue'
 import AppErrorOverlay from '@/components/system/AppErrorOverlay.vue'
 import { Button } from '@/components/ui/button'
+import { useNodeClipboard } from '@/composables/useNodeClipboard'
 import type { Structure } from '@/domain/model/types'
 import { useI18n } from '@/i18n'
+import { readClipboardText } from '@/lib/clipboard'
+import { runCommand } from '@/lib/commandBus'
 import { isDesktop, setMenuLocale } from '@/lib/fileBridge'
 import { useDocumentStore } from '@/stores/document'
 import { useExportStore } from '@/stores/export'
 import { useFileStore } from '@/stores/file'
+import { useSearchStore } from '@/stores/search'
 import { useUiStore } from '@/stores/ui'
 
 const docStore = useDocumentStore()
 const exportStore = useExportStore()
 const fileStore = useFileStore()
 const uiStore = useUiStore()
+const clipboard = useNodeClipboard()
+const searchStore = useSearchStore()
 const { t } = useI18n()
 
 const recentOpen = ref(false)
@@ -113,7 +119,50 @@ function redo() {
   focusCanvas()
 }
 
-function handleMenuAction(action: string) {
+function dispatchCommand(id: string, run: () => void) {
+  runCommand(id, run)
+}
+
+function editableElement(): HTMLInputElement | HTMLTextAreaElement | HTMLElement | null {
+  const element = document.activeElement
+  if (!(element instanceof HTMLElement)) return null
+  if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
+    return element
+  }
+
+  return element.isContentEditable ? element : null
+}
+
+async function runTextEditCommand(
+  command: 'copy' | 'cut' | 'paste' | 'undo' | 'redo',
+): Promise<boolean> {
+  const element = editableElement()
+  if (!element) return false
+
+  if (command === 'paste') {
+    const text = await readClipboardText()
+    if (text === null) {
+      document.execCommand('paste')
+      return true
+    }
+
+    if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
+      const start = element.selectionStart ?? element.value.length
+      const end = element.selectionEnd ?? start
+      element.setRangeText(text, start, end, 'end')
+      element.dispatchEvent(new Event('input', { bubbles: true }))
+    } else {
+      document.execCommand('insertText', false, text)
+    }
+
+    return true
+  }
+
+  document.execCommand(command)
+  return true
+}
+
+async function handleMenuAction(action: string) {
   switch (action) {
     case 'new':
       fileStore.requestNew()
@@ -131,10 +180,36 @@ function handleMenuAction(action: string) {
       fileStore.requestExit()
       break
     case 'undo':
+      if (await runTextEditCommand('undo')) break
       undo()
       break
     case 'redo':
+      if (await runTextEditCommand('redo')) break
       redo()
+      break
+    case 'cut':
+      if (await runTextEditCommand('cut')) break
+      dispatchCommand('cut', () => clipboard.cut())
+      break
+    case 'copy':
+      if (await runTextEditCommand('copy')) break
+      dispatchCommand('copy', () => clipboard.copy())
+      break
+    case 'paste':
+      if (await runTextEditCommand('paste')) break
+      dispatchCommand('paste', () => void clipboard.paste())
+      break
+    case 'duplicate':
+      if (editableElement() || docStore.editingNodeId) break
+      dispatchCommand('duplicate', () => clipboard.duplicate())
+      break
+    case 'find':
+      if (docStore.editingNodeId) break
+      dispatchCommand('find', () => searchStore.openFind())
+      break
+    case 'replace':
+      if (docStore.editingNodeId) break
+      dispatchCommand('replace', () => searchStore.openReplace())
       break
     case 'quick-start':
       uiStore.openOnboarding()
@@ -158,6 +233,13 @@ function onWindowKeyDown(event: KeyboardEvent) {
     return
   }
 
+  if (event.key === 'Escape' && searchStore.open) {
+    event.preventDefault()
+    searchStore.close()
+    focusCanvas()
+    return
+  }
+
   if (!(event.ctrlKey || event.metaKey)) return
   const key = event.key.toLowerCase()
 
@@ -176,6 +258,34 @@ function onWindowKeyDown(event: KeyboardEvent) {
     event.preventDefault()
     if (key === 'y' || event.shiftKey) redo()
     else undo()
+    return
+  }
+
+  if (event.isComposing) return
+  if (event.defaultPrevented) return
+
+  if ((key === 'f' || key === 'h') && !docStore.editingNodeId) {
+    event.preventDefault()
+    dispatchCommand(key === 'f' ? 'find' : 'replace', () =>
+      key === 'f' ? searchStore.openFind() : searchStore.openReplace(),
+    )
+    return
+  }
+
+  if (isTextEditingTarget(event.target) || docStore.editingNodeId) return
+
+  if (key === 'c') {
+    event.preventDefault()
+    dispatchCommand('copy', () => clipboard.copy())
+  } else if (key === 'x') {
+    event.preventDefault()
+    dispatchCommand('cut', () => clipboard.cut())
+  } else if (key === 'v') {
+    event.preventDefault()
+    dispatchCommand('paste', () => void clipboard.paste())
+  } else if (key === 'd') {
+    event.preventDefault()
+    dispatchCommand('duplicate', () => clipboard.duplicate())
   }
 }
 
@@ -206,7 +316,7 @@ onMounted(async () => {
 
   if (isDesktop()) {
     unlistenMenu = await listen<string>('menu-action', (event) =>
-      handleMenuAction(event.payload),
+      void handleMenuAction(event.payload),
     ).catch(() => undefined)
     unlistenOpenFile = await listen<string>('open-file', (event) =>
       fileStore.requestOpenPath(event.payload),

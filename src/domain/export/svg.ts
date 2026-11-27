@@ -1,6 +1,11 @@
 import { layoutDocument } from '@/domain/layout/logical'
 import { borderMetrics } from '@/domain/layout/border'
-import { measureNodeSize } from '@/domain/layout/measure'
+import {
+  INDICATOR_GAP,
+  INDICATOR_SIZE,
+  indicatorWidth,
+  measureNodeSize,
+} from '@/domain/layout/measure'
 import { FONT_FAMILY, resolveNodeStyle } from '@/domain/layout/style'
 import { MARKER_SIZE, MARKER_TEXT_GAP } from '@/domain/markers/layout'
 import { renderMarkerSvg } from '@/domain/markers/render'
@@ -31,6 +36,22 @@ function number(value: number): string {
   return String(Math.round(value * 100) / 100)
 }
 
+function renderIndicatorSvg(
+  kind: 'notes' | 'link',
+  x: number,
+  y: number,
+  color: string,
+): string {
+  const stroke = escapeXml(color)
+  const transform = `translate(${number(x)} ${number(y)})`
+
+  if (kind === 'notes') {
+    return `<g data-indicator="notes" transform="${transform}" fill="none" stroke="${stroke}" stroke-width="1.1" stroke-linejoin="round"><path d="M1 1h7l3 3v7H1z"/><path d="M8 1v3h3"/></g>`
+  }
+
+  return `<g data-indicator="link" transform="${transform}" fill="none" stroke="${stroke}" stroke-width="1.1" stroke-linecap="round"><path d="M4.5 7.5 7.5 4.5"/><path d="M5.5 2.5 7 1a2.1 2.1 0 0 1 3 3L8.5 5.5"/><path d="M6.5 9.5 5 11a2.1 2.1 0 0 1-3-3l1.5-1.5"/></g>`
+}
+
 export function renderDocumentSvg(
   doc: MindMapSheet,
   theme: MindMapTheme,
@@ -56,15 +77,22 @@ export function renderDocumentSvg(
       const style = resolveNodeStyle(node.depth, node.branchColor, node.node.style, theme)
       const borders = borderMetrics(style.shape, style.borderWidth)
       const title = node.node.title || untitledTitle
-      const lines = measureNodeSize(title, node.depth, node.node.style, node.node.markers).lines
+      const lines = measureNodeSize(
+        title,
+        node.depth,
+        node.node.style,
+        node.node.markers,
+        node.indicators,
+      ).lines
       const lineHeight = Math.round(style.fontSize * style.lineHeight)
       const contentX = node.x + borders.full + style.paddingX
       const contentWidth = node.width - style.paddingX * 2 - borders.horizontal
       const markerLayout = node.markerLayout
       const markerWidth = markerLayout?.width ?? 0
       const markerGap = markerLayout ? MARKER_TEXT_GAP : 0
+      const indicatorSpace = indicatorWidth(node.indicators)
       const textStartX = contentX + markerWidth + markerGap
-      const textWidth = contentWidth - markerWidth - markerGap
+      const textWidth = contentWidth - markerWidth - markerGap - indicatorSpace
       const textHeight = lines.length * lineHeight
       const contentHeight = Math.max(textHeight, markerLayout?.height ?? 0)
       const contentBoxHeight = node.height - borders.full * 2 - borders.bottom
@@ -115,7 +143,17 @@ export function renderDocumentSvg(
             .join('')
         : ''
 
-      return `<g data-node-id="${escapeXml(node.id)}">${shape}${text}${markers}</g>`
+      let indicatorX = contentX + contentWidth - indicatorSpace + INDICATOR_GAP
+      const indicatorY = node.y + node.height / 2 - INDICATOR_SIZE / 2
+      const indicators = node.indicators.notes
+        ? renderIndicatorSvg('notes', indicatorX, indicatorY, style.textColor)
+        : ''
+      if (node.indicators.notes) indicatorX += INDICATOR_SIZE + INDICATOR_GAP
+      const linkIndicator = node.indicators.link
+        ? renderIndicatorSvg('link', indicatorX, indicatorY, style.textColor)
+        : ''
+
+      return `<g data-node-id="${escapeXml(node.id)}">${shape}${text}${markers}${indicators}${linkIndicator}</g>`
     })
     .join('')
 

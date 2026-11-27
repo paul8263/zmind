@@ -14,13 +14,20 @@ export function documentToMarkdown(
 
   const walk = (nodes: TopicNode[], depth: number) => {
     for (const node of nodes) {
+      const indent = '  '.repeat(depth)
       const markers =
         markerText && node.markers?.length
           ? `  ${node.markers.map((marker) => `[${markerText(marker)}]`).join(' ')}`
           : ''
-      lines.push(
-        `${'  '.repeat(depth)}- ${escapeMarkdownTitle(node.title, fallbackTitle)}${markers}`,
-      )
+      const hyperlink = node.hyperlink?.trim() ? ` [↗](<${node.hyperlink.trim()}>)` : ''
+      lines.push(`${indent}- ${escapeMarkdownTitle(node.title, fallbackTitle)}${markers}${hyperlink}`)
+
+      if (node.notes?.trim()) {
+        for (const line of node.notes.trim().split(/\r?\n/)) {
+          lines.push(`${indent}  > ${line}`)
+        }
+      }
+
       walk(node.children, depth + 1)
     }
   }

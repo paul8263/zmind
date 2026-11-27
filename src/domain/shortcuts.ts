@@ -33,6 +33,24 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     ],
   },
   {
+    titleKey: 'shortcuts.clipboard',
+    items: [
+      { keys: 'Ctrl + C', descriptionKey: 'shortcuts.copy' },
+      { keys: 'Ctrl + X', descriptionKey: 'shortcuts.cut' },
+      { keys: 'Ctrl + V', descriptionKey: 'shortcuts.paste' },
+      { keys: 'Ctrl + D', descriptionKey: 'shortcuts.duplicate' },
+      { keys: 'Alt + Drag', descriptionKey: 'shortcuts.copyDrag' },
+    ],
+  },
+  {
+    titleKey: 'shortcuts.search',
+    items: [
+      { keys: 'Ctrl + F', descriptionKey: 'shortcuts.find' },
+      { keys: 'Ctrl + H', descriptionKey: 'shortcuts.replace' },
+      { keys: 'Enter / Shift + Enter', descriptionKey: 'shortcuts.nextMatch' },
+    ],
+  },
+  {
     titleKey: 'shortcuts.navigation',
     items: [
       { keys: 'Arrow keys', descriptionKey: 'shortcuts.navigate' },

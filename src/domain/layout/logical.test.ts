@@ -63,6 +63,18 @@ describe('logical layout', () => {
     }
   })
 
+  it('propagates note and link indicators to layout nodes', () => {
+    const doc = makeDocument()
+    const node = doc.root.children[0]
+    node.notes = 'note'
+    node.hyperlink = 'https://example.com'
+
+    const layout = layoutDocument(doc)
+    const layoutNode = layout.byId.get(node.id)
+
+    expect(layoutNode?.indicators).toEqual({ notes: true, link: true })
+  })
+
   it('mirrors the layout to the left for logic-left', () => {
     const doc = makeDocument()
     doc.structure = 'logic-left'

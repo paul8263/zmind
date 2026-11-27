@@ -4,11 +4,16 @@ import {
   ArrowUp,
   ChevronsDownUp,
   ChevronsUpDown,
+  ClipboardPaste,
+  Copy,
+  CopyPlus,
   CornerDownRight,
   IndentDecrease,
   IndentIncrease,
   ListPlus,
   Pencil,
+  Scissors,
+  StickyNote,
   Tags,
   Trash2,
   X,
@@ -16,6 +21,7 @@ import {
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, type Component } from 'vue'
 
 import { Button } from '@/components/ui/button'
+import { useNodeClipboard } from '@/composables/useNodeClipboard'
 import { findNode } from '@/domain/model/tree'
 import {
   resolveOutlineDrop,
@@ -24,6 +30,7 @@ import {
 } from '@/domain/outline/drop'
 import { resolveOutlineMove, type OutlineMoveAction } from '@/domain/outline/move'
 import { useI18n } from '@/i18n'
+import { useClipboardStore } from '@/stores/clipboard'
 import { useDocumentStore } from '@/stores/document'
 import {
   OUTLINE_WIDTH_DEFAULT,
@@ -63,6 +70,8 @@ interface ContextMenuItem {
 
 const docStore = useDocumentStore()
 const uiStore = useUiStore()
+const clipboard = useNodeClipboard()
+const clipboardStore = useClipboardStore()
 const { t } = useI18n()
 
 const scrollRef = ref<HTMLDivElement | null>(null)
@@ -116,6 +125,43 @@ const contextMenuItems = computed<ContextMenuItem[]>(() => {
       icon: ListPlus,
       disabled: isRoot,
       action: () => docStore.addSiblingTo(node.id, 'outline'),
+    },
+    {
+      id: 'copy',
+      label: t('context.copy'),
+      icon: Copy,
+      disabled: isRoot,
+      action: () => clipboard.copy(node.id),
+    },
+    {
+      id: 'cut',
+      label: t('context.cut'),
+      icon: Scissors,
+      disabled: isRoot,
+      action: () => clipboard.cut(node.id),
+    },
+    {
+      id: 'paste',
+      label: t('context.paste'),
+      icon: ClipboardPaste,
+      disabled: !clipboardStore.hasContent,
+      action: () => void clipboard.paste(node.id),
+    },
+    {
+      id: 'duplicate',
+      label: t('context.duplicate'),
+      icon: CopyPlus,
+      disabled: isRoot,
+      action: () => clipboard.duplicate(node.id),
+    },
+    {
+      id: 'notes',
+      label: t('context.notes'),
+      icon: StickyNote,
+      action: () => {
+        docStore.select(node.id)
+        uiStore.openNotes()
+      },
     },
     {
       id: 'markers',

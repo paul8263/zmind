@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 
 import type { Locale } from '@/i18n/messages'
 
-export type InspectorTab = 'style' | 'theme' | 'markers'
+export type InspectorTab = 'style' | 'notes' | 'theme' | 'markers'
 
 export const OUTLINE_WIDTH_MIN = 200
 export const OUTLINE_WIDTH_MAX = 560
@@ -113,6 +113,10 @@ export const useUiStore = defineStore('ui', {
     openMarkers() {
       this.inspectorOpen = true
       this.inspectorTab = 'markers'
+    },
+    openNotes() {
+      this.inspectorOpen = true
+      this.inspectorTab = 'notes'
     },
     openOnboarding() {
       this.onboardingOpen = true

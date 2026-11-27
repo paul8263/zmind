@@ -58,6 +58,17 @@ describe('mind map workbook schema', () => {
     ])
   })
 
+  it('parses notes and hyperlinks', () => {
+    const workbook = createBlankWorkbook()
+    workbook.sheets[0].root.notes = 'line one\nline two'
+    workbook.sheets[0].root.hyperlink = 'https://example.com'
+
+    const parsed = parseWorkbook(workbook)
+
+    expect(parsed.sheets[0].root.notes).toBe('line one\nline two')
+    expect(parsed.sheets[0].root.hyperlink).toBe('https://example.com')
+  })
+
   it('rejects markers with unknown colors', () => {
     const workbook = createBlankWorkbook()
     workbook.sheets[0].root.markers = [{ type: 'solid', color: 'pink' } as never]

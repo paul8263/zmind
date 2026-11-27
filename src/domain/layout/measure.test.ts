@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { MARKER_SIZE, MARKER_TEXT_GAP } from '@/domain/markers/layout'
 import type { Marker } from '@/domain/model/types'
 
-import { measureNodeSize } from './measure'
+import { INDICATOR_GAP, INDICATOR_SIZE, measureNodeSize } from './measure'
 
 describe('node measurement', () => {
   it('includes the third-level border in the box size', () => {
@@ -47,5 +47,22 @@ describe('node measurement', () => {
 
     expect(measured.height).toBe(38)
     expect(measured.markerLayout?.height).toBe(MARKER_SIZE)
+  })
+
+  it('reserves width for note and link indicators without changing height', () => {
+    const base = measureNodeSize('Tab 创建子主题', 2)
+    const notes = measureNodeSize('Tab 创建子主题', 2, undefined, undefined, {
+      notes: true,
+      link: false,
+    })
+    const both = measureNodeSize('Tab 创建子主题', 2, undefined, undefined, {
+      notes: true,
+      link: true,
+    })
+
+    expect(notes.height).toBe(base.height)
+    expect(notes.width - base.width).toBe(INDICATOR_SIZE + INDICATOR_GAP)
+    expect(both.width - base.width).toBe(INDICATOR_SIZE * 2 + INDICATOR_GAP * 2)
+    expect(both.indicators).toEqual({ notes: true, link: true })
   })
 })

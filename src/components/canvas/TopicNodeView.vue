@@ -5,19 +5,29 @@ import { computed, type CSSProperties } from 'vue'
 import type { LayoutNode } from '@/domain/layout/logical'
 import { resolveNodeStyle } from '@/domain/layout/style'
 import { markerKey } from '@/domain/markers/catalog'
+import type { TextRange } from '@/domain/search/search'
 import type { MindMapTheme } from '@/domain/theme'
 import { useI18n } from '@/i18n'
 
 import MarkerIcon from '../markers/MarkerIcon.vue'
 import NodeEditor from './NodeEditor.vue'
+import NodeIndicators from './NodeIndicators.vue'
 
-const props = defineProps<{
-  node: LayoutNode
-  selected: boolean
-  editing: boolean
-  dragging?: boolean
-  theme: MindMapTheme
-}>()
+const props = withDefaults(
+  defineProps<{
+    node: LayoutNode
+    selected: boolean
+    editing: boolean
+    dragging?: boolean
+    theme: MindMapTheme
+    searchState?: 'none' | 'match' | 'active'
+    titleRanges?: TextRange[]
+  }>(),
+  {
+    searchState: 'none',
+    titleRanges: () => [],
+  },
+)
 
 const emit = defineEmits<{
   select: [id: string]
@@ -27,6 +37,8 @@ const emit = defineEmits<{
   commit: [id: string, title: string]
   cancel: []
   contextmenu: [id: string, event: MouseEvent]
+  openNotes: [id: string]
+  openLink: [id: string]
 }>()
 
 const { t } = useI18n()
@@ -35,6 +47,44 @@ const hasChildren = computed(() => props.node.node.children.length > 0)
 const isCollapsed = computed(() => props.node.node.collapsed)
 const markerItems = computed(() => props.node.markerLayout?.rows.flat() ?? [])
 const hasMarkers = computed(() => markerItems.value.length > 0)
+const indicators = computed(() => props.node.indicators)
+const hasIndicators = computed(() => indicators.value.notes || indicators.value.link)
+
+const noteTitle = computed(() => {
+  const firstLine = props.node.node.notes?.trim().split(/\r?\n/)[0] ?? ''
+  return firstLine.length > 120 ? `${firstLine.slice(0, 120)}…` : firstLine
+})
+
+const linkTitle = computed(() => {
+  const value = props.node.node.hyperlink ?? ''
+  return value.startsWith('zmind://node/') ? t('topic.hasLink') : value
+})
+
+const titleSegments = computed(() => {
+  const title = props.node.node.title
+  const ranges = props.titleRanges
+  if (!ranges.length || !title) return [{ text: title, match: false }]
+
+  const segments: { text: string; match: boolean }[] = []
+  let cursor = 0
+
+  for (const range of ranges) {
+    if (range.start > cursor) {
+      segments.push({ text: title.slice(cursor, range.start), match: false })
+    }
+    segments.push({ text: title.slice(range.start, range.end), match: true })
+    cursor = Math.max(cursor, range.end)
+  }
+
+  if (cursor < title.length) segments.push({ text: title.slice(cursor), match: false })
+  return segments
+})
+
+const searchOutline = computed(() => {
+  if (props.searchState === 'active') return '2px solid #f59e0b'
+  if (props.searchState === 'match') return '2px dashed #fbbf24'
+  return undefined
+})
 
 const resolved = computed(() =>
   resolveNodeStyle(props.node.depth, props.node.branchColor, props.node.node.style, props.theme),
@@ -82,6 +132,11 @@ const nodeStyle = computed<CSSProperties>(() => {
           : 'center',
   }
 
+  if (searchOutline.value) {
+    result.outline = searchOutline.value
+    result.outlineOffset = '2px'
+  }
+
   if (style.shape === 'underline') {
     result.borderBottom = `${Math.max(style.borderWidth, 2)}px solid ${style.borderColor}`
   }
@@ -101,6 +156,13 @@ function handlePointerDown(event: PointerEvent) {
   if (props.editing || event.button !== 0) return
 
   emit('select', props.node.id)
+
+  if ((event.ctrlKey || event.metaKey) && props.node.node.hyperlink) {
+    event.preventDefault()
+    emit('openLink', props.node.id)
+    return
+  }
+
   emit('dragstart', props.node.id, event)
 }
 
@@ -126,6 +188,7 @@ function handleContextMenu(event: MouseEvent) {
     :style="nodeStyle"
     :data-node-id="node.id"
     :data-depth="node.depth"
+    :data-search-state="searchState === 'none' ? undefined : searchState"
     @pointerdown.stop="handlePointerDown"
     @dblclick.stop="emit('edit', node.id)"
     @contextmenu.stop="handleContextMenu"
@@ -155,8 +218,28 @@ function handleContextMenu(event: MouseEvent) {
       class="min-w-0 flex-1 break-words whitespace-pre-wrap"
       :class="{ 'opacity-50': !node.node.title }"
     >
-      {{ node.node.title || t('topic.untitled') }}
+      <template v-if="!node.node.title">{{ t('topic.untitled') }}</template>
+      <template v-else>
+        <template v-for="(segment, index) in titleSegments" :key="index">
+          <mark
+            v-if="segment.match"
+            class="rounded bg-amber-200/80 px-0 text-inherit dark:bg-amber-400/30"
+            >{{ segment.text }}</mark
+          >
+          <template v-else>{{ segment.text }}</template>
+        </template>
+      </template>
     </span>
+
+    <NodeIndicators
+      v-if="!editing && hasIndicators"
+      :notes="indicators.notes"
+      :link="indicators.link"
+      :note-title="noteTitle"
+      :link-title="linkTitle"
+      @open-notes="emit('openNotes', node.id)"
+      @open-link="emit('openLink', node.id)"
+    />
 
     <button
       v-if="hasChildren"
