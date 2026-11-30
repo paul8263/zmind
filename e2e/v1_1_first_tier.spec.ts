@@ -66,6 +66,62 @@ test('switches to the new layout structures', async ({ page }) => {
   }
 })
 
+test('creates one brace summary for adjacent topics', async ({ page }) => {
+  const branches = page.locator('[data-node-id][data-depth="1"]')
+
+  await branches.nth(0).click()
+  await branches.nth(1).click({ modifiers: ['Control'] })
+  await branches.nth(0).click({ button: 'right' })
+  await page.locator('[data-context-item="summary"]').click()
+
+  await expect(page.locator('[data-summary-id]')).toHaveCount(1)
+  await expect(page.locator('[data-summary-path]')).toHaveCount(1)
+  await expect(page.locator('[data-summary-path]')).toHaveAttribute('d', /Q/)
+})
+
+test('creates separate summaries for non-adjacent topics', async ({ page }) => {
+  const branches = page.locator('[data-node-id][data-depth="1"]')
+
+  await branches.nth(0).click()
+  await branches.nth(2).click({ modifiers: ['Control'] })
+  await branches.nth(0).click({ button: 'right' })
+  await page.locator('[data-context-item="summary"]').click()
+
+  await expect(page.locator('[data-summary-id]')).toHaveCount(2)
+  await expect(page.locator('[data-summary-path]')).toHaveCount(2)
+})
+
+test('keeps a summary group adjacent after switching to mind-map and releases it after deletion', async ({
+  page,
+}) => {
+  const branches = page.locator('[data-node-id][data-depth="1"]')
+
+  await branches.nth(0).click()
+  await branches.nth(1).click({ modifiers: ['Control'] })
+  await branches.nth(0).click({ button: 'right' })
+  await page.locator('[data-context-item="summary"]').click()
+  await expect(page.locator('[data-summary-id]')).toHaveCount(1)
+
+  await page.locator('[data-structure-select]').selectOption('mind-map')
+  await expect(page.locator('[data-summary-id]')).toHaveCount(1)
+  await expect(page.locator('[data-summary-path]')).toHaveAttribute('d', /Q/)
+
+  const rootBox = await page
+    .locator('[data-node-id][data-depth="0"]')
+    .boundingBox()
+  const firstBox = await branches.nth(0).boundingBox()
+  const secondBox = await branches.nth(1).boundingBox()
+  if (!rootBox || !firstBox || !secondBox) throw new Error('missing node bounds')
+
+  const rootCenter = rootBox.x + rootBox.width / 2
+  const firstRight = firstBox.x + firstBox.width / 2 >= rootCenter
+  const secondRight = secondBox.x + secondBox.width / 2 >= rootCenter
+  expect(firstRight).toBe(secondRight)
+
+  await page.locator('[data-entity-delete]').click()
+  await expect(page.locator('[data-summary-id]')).toHaveCount(0)
+})
+
 test('creates a relationship, a boundary and a summary', async ({ page }) => {
   const branches = page.locator('[data-node-id][data-depth="1"]')
 

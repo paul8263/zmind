@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+
 import type { Rect, SummaryLayout } from '@/domain/layout/logical'
 import type { MindMapTheme } from '@/domain/theme'
 
-defineProps<{
+const props = defineProps<{
   summaries: SummaryLayout[]
   bounds: Rect
   selectedId?: string | null
@@ -12,14 +14,52 @@ defineProps<{
 const emit = defineEmits<{
   select: [id: string]
 }>()
+
+const layerBounds = computed(() => {
+  let minX = props.bounds.x
+  let minY = props.bounds.y
+  let maxX = props.bounds.x + props.bounds.width
+  let maxY = props.bounds.y + props.bounds.height
+
+  for (const summary of props.summaries) {
+    minX = Math.min(minX, summary.bounds.x, summary.x)
+    minY = Math.min(minY, summary.bounds.y, summary.y)
+    maxX = Math.max(maxX, summary.bounds.x + summary.bounds.width, summary.x + summary.width)
+    maxY = Math.max(
+      maxY,
+      summary.bounds.y + summary.bounds.height,
+      summary.y + summary.height,
+    )
+  }
+
+  const padding = 24
+  return {
+    x: minX - padding,
+    y: minY - padding,
+    width: maxX - minX + padding * 2,
+    height: maxY - minY + padding * 2,
+  }
+})
+
+const layerStyle = computed(() => ({
+  left: `${layerBounds.value.x}px`,
+  top: `${layerBounds.value.y}px`,
+}))
+
+const viewBox = computed(
+  () =>
+    `${layerBounds.value.x} ${layerBounds.value.y} ${layerBounds.value.width} ${layerBounds.value.height}`,
+)
 </script>
 
 <template>
   <div class="pointer-events-none absolute top-0 left-0" :style="{ width: `${bounds.width}px` }">
     <svg
-      class="pointer-events-none absolute top-0 left-0 overflow-visible"
-      :width="bounds.width"
-      :height="bounds.height"
+      class="pointer-events-none absolute overflow-visible"
+      :style="layerStyle"
+      :width="layerBounds.width"
+      :height="layerBounds.height"
+      :viewBox="viewBox"
       aria-hidden="true"
     >
       <path
@@ -31,6 +71,7 @@ const emit = defineEmits<{
         :stroke-width="selectedId === summary.id ? 3 : 1.5"
         stroke-linecap="round"
         stroke-linejoin="round"
+        data-summary-path
       />
     </svg>
 

@@ -340,6 +340,36 @@ describe('document markers', () => {
   })
 })
 
+describe('summary groups', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  it('creates multiple summaries in one undo step', () => {
+    const store = useDocumentStore()
+    const a = createTopic('A')
+    const b = createTopic('B')
+    const c = createTopic('C')
+    store.mutate((draft) => {
+      draft.root.children = [a, b, c]
+    })
+
+    const ids = store.addSummaryGroups([
+      [a.id, b.id],
+      [c.id],
+    ])
+
+    expect(ids).toHaveLength(2)
+    expect(store.doc.summaries).toHaveLength(2)
+    expect(store.doc.summaries[0].nodeIds).toEqual([a.id, b.id])
+    expect(store.doc.summaries[1].nodeIds).toEqual([c.id])
+    expect(store.selectedSummary?.id).toBe(ids[0])
+
+    store.undo()
+    expect(store.doc.summaries).toHaveLength(0)
+  })
+})
+
 describe('relationship path editing', () => {
   beforeEach(() => {
     setActivePinia(createPinia())

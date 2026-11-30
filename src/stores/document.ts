@@ -1090,6 +1090,26 @@ export const useDocumentStore = defineStore('document', {
     removeBoundary(id: string) {
       this.removeEntity('boundary', id)
     },
+    addSummaryGroups(groups: string[][]): string[] {
+      const normalized = groups
+        .map((group) =>
+          Array.from(new Set(group)).filter((id) => findNode(this.doc.root, id)),
+        )
+        .filter((group) => group.length > 0)
+      if (normalized.length === 0) return []
+
+      const summaries: Summary[] = normalized.map((nodeIds) => ({
+        id: createId('summary'),
+        nodeIds,
+        title: translate(useUiStore().locale, 'summary.default'),
+      }))
+
+      this.mutate((draft) => {
+        draft.summaries.push(...summaries)
+      })
+      this.selectEntity('summary', summaries[0].id)
+      return summaries.map((summary) => summary.id)
+    },
     addSummary(nodeIds: string[], title?: string): string | null {
       const ids = Array.from(new Set(nodeIds)).filter((id) => findNode(this.doc.root, id))
       if (ids.length === 0) return null

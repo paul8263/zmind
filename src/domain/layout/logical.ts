@@ -10,6 +10,10 @@ import { CLASSIC_THEME, type MindMapTheme } from '@/domain/theme'
 import { measureNodeSize, nodeIndicators, type ImageLayout, type NodeIndicators } from './measure'
 import type { NodeVisualStyle } from './style'
 import type { RelationshipSide, RoutePoint } from './relationship-route'
+import {
+  buildSummaryLayoutPlan,
+  type SummaryLayoutPlan,
+} from './summary-layout'
 import { decorateLayout } from './decorations'
 
 export const H_GAP = 64
@@ -84,6 +88,7 @@ export interface SummaryLayout {
   title: string
   color: string
   path: string
+  side: 'left' | 'right' | 'top' | 'bottom'
   bounds: Rect
 }
 
@@ -155,6 +160,7 @@ export function measureSubtree(
   node: TopicNode,
   depth: number,
   orientation: Orientation,
+  childOrder?: SummaryLayoutPlan['childOrder'],
 ): MeasuredNode {
   const indicators = nodeIndicators(node)
   const size = measureNodeSize(
@@ -165,9 +171,12 @@ export function measureSubtree(
     indicators,
     node.image,
   )
+  const orderedChildren = childOrder?.get(node.id) ?? node.children
   const children = node.collapsed
     ? []
-    : node.children.map((child) => measureSubtree(child, depth + 1, orientation))
+    : orderedChildren.map((child) =>
+        measureSubtree(child, depth + 1, orientation, childOrder),
+      )
 
   if (orientation === 'vertical') {
     const blockWidth = childrenBlockWidth(children)
@@ -543,34 +552,89 @@ function layoutHorizontal(
   doc: MindMapSheet,
   direction: HorizontalDirection,
   theme: MindMapTheme,
+  plan: SummaryLayoutPlan,
 ): LayoutResult {
-  const measured = measureSubtree(doc.root, 0, 'horizontal')
+  const measured = measureSubtree(doc.root, 0, 'horizontal', plan.childOrder)
   const nodes: LayoutNode[] = []
   placeHorizontal(measured, 0, 0, 0, null, theme.rootFill, direction, theme, nodes)
   return finishLayout(nodes, doc.structure)
 }
 
-function layoutVertical(doc: MindMapSheet, theme: MindMapTheme): LayoutResult {
-  const measured = measureSubtree(doc.root, 0, 'vertical')
+function layoutVertical(
+  doc: MindMapSheet,
+  theme: MindMapTheme,
+  plan: SummaryLayoutPlan,
+): LayoutResult {
+  const measured = measureSubtree(doc.root, 0, 'vertical', plan.childOrder)
   const nodes: LayoutNode[] = []
   placeVertical(measured, 0, 0, 0, null, theme.rootFill, theme, nodes)
   return finishLayout(nodes, doc.structure)
 }
 
-function layoutBoth(doc: MindMapSheet, theme: MindMapTheme): LayoutResult {
-  const measured = measureSubtree(doc.root, 0, 'horizontal')
+function measuredUnits(
+  children: MeasuredNode[],
+  blocks: string[][] | undefined,
+): MeasuredNode[][] {
+  if (!blocks?.length) return children.map((child) => [child])
+
+  const byId = new Map(children.map((child) => [child.node.id, child]))
+  const blockByChild = new Map<string, number>()
+  blocks.forEach((block, index) => {
+    for (const id of block) blockByChild.set(id, index)
+  })
+
+  const emitted = new Set<number>()
+  const units: MeasuredNode[][] = []
+
+  for (const child of children) {
+    const blockIndex = blockByChild.get(child.node.id)
+    if (blockIndex === undefined) {
+      units.push([child])
+      continue
+    }
+    if (emitted.has(blockIndex)) continue
+    emitted.add(blockIndex)
+    units.push(
+      blocks[blockIndex]
+        .map((id) => byId.get(id))
+        .filter((node): node is MeasuredNode => Boolean(node)),
+    )
+  }
+
+  return units
+}
+
+function unitHeight(unit: MeasuredNode[]): number {
+  return (
+    unit.reduce((sum, child) => sum + child.subtreeHeight, 0) +
+    Math.max(0, unit.length - 1) * V_GAP
+  )
+}
+
+function layoutBoth(
+  doc: MindMapSheet,
+  theme: MindMapTheme,
+  plan: SummaryLayoutPlan,
+): LayoutResult {
+  const measured = measureSubtree(doc.root, 0, 'horizontal', plan.childOrder)
   const rightChildren: MeasuredNode[] = []
   const leftChildren: MeasuredNode[] = []
   let rightHeight = 0
   let leftHeight = 0
 
-  for (const child of measured.children) {
+  const units = measuredUnits(
+    measured.children,
+    plan.blocksByParent.get(doc.root.id),
+  )
+
+  for (const unit of units) {
+    const height = unitHeight(unit)
     if (rightHeight <= leftHeight) {
-      rightChildren.push(child)
-      rightHeight += child.subtreeHeight + V_GAP
+      rightChildren.push(...unit)
+      rightHeight += height + V_GAP
     } else {
-      leftChildren.push(child)
-      leftHeight += child.subtreeHeight + V_GAP
+      leftChildren.push(...unit)
+      leftHeight += height + V_GAP
     }
   }
 
@@ -630,8 +694,9 @@ function layoutAlternating(
   doc: MindMapSheet,
   theme: MindMapTheme,
   kind: 'fishbone' | 'timeline',
+  plan: SummaryLayoutPlan,
 ): LayoutResult {
-  const measured = measureSubtree(doc.root, 0, 'horizontal')
+  const measured = measureSubtree(doc.root, 0, 'horizontal', plan.childOrder)
   const nodes: LayoutNode[] = []
   const guides: GuideLine[] = []
   const axisY = 0
@@ -711,33 +776,34 @@ export function layoutDocument(
   doc: MindMapSheet,
   theme: MindMapTheme = CLASSIC_THEME,
 ): LayoutResult {
+  const plan = buildSummaryLayoutPlan(doc)
   let result: LayoutResult
 
   switch (doc.structure) {
     case 'logic-left':
-      result = layoutHorizontal(doc, 'left', theme)
+      result = layoutHorizontal(doc, 'left', theme, plan)
       break
     case 'logic-both':
-      result = layoutBoth(doc, theme)
+      result = layoutBoth(doc, theme, plan)
       break
     case 'org-down':
-      result = layoutVertical(doc, theme)
+      result = layoutVertical(doc, theme, plan)
       break
     case 'mind-map':
-      result = layoutBoth(doc, theme)
+      result = layoutBoth(doc, theme, plan)
       break
     case 'fishbone':
-      result = layoutAlternating(doc, theme, 'fishbone')
+      result = layoutAlternating(doc, theme, 'fishbone', plan)
       break
     case 'timeline':
-      result = layoutAlternating(doc, theme, 'timeline')
+      result = layoutAlternating(doc, theme, 'timeline', plan)
       break
     case 'bracket':
-      result = layoutHorizontal(doc, 'right', theme)
+      result = layoutHorizontal(doc, 'right', theme, plan)
       break
     case 'logic-right':
     default:
-      result = layoutHorizontal(doc, 'right', theme)
+      result = layoutHorizontal(doc, 'right', theme, plan)
       break
   }
 

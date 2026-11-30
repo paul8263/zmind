@@ -49,6 +49,7 @@ import {
   snapAnchorToBorder,
   type RelationshipHandleKind,
 } from '@/domain/layout/relationship-geometry'
+import { groupSummarySelection } from '@/domain/layout/summary-groups'
 import { resolveNodeStyle } from '@/domain/layout/style'
 import { isDescendant, topLevelSelection } from '@/domain/model/tree'
 import type { TextRange } from '@/domain/search/search'
@@ -438,8 +439,15 @@ const contextMenuItems = computed<ContextMenuItem[]>(() => {
       disabled: selectedIds.length === 0,
       action: () => {
         if (selectedIds.length > 0) {
-          docStore.addSummary(selectedIds)
-          uiStore.inspectorOpen = true
+          const groups = groupSummarySelection(
+            layout.value,
+            selectedIds,
+            docStore.doc.structure,
+          )
+          if (groups.length > 0) {
+            docStore.addSummaryGroups(groups)
+            uiStore.inspectorOpen = true
+          }
         }
       },
     },

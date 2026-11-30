@@ -1,4 +1,3 @@
-import { measureNodeSize } from './measure'
 import type {
   BoundaryLayout,
   LayoutNode,
@@ -8,11 +7,11 @@ import type {
 } from './logical'
 import { buildRelationshipGeometry } from './relationship-geometry'
 import { type RelationshipSide } from './relationship-route'
+import { layoutSummary } from './summary-layout'
 import type { MindMapSheet } from '@/domain/model/types'
 import type { MindMapTheme } from '@/domain/theme'
 
 const BOUNDARY_PADDING = 16
-const SUMMARY_GAP = 56
 
 function collectSubtree(layout: LayoutResult, nodeIds: string[]): LayoutNode[] {
   const seen = new Set<string>()
@@ -73,40 +72,13 @@ function layoutSummaries(
   layout: LayoutResult,
   theme: MindMapTheme,
 ): SummaryLayout[] {
+  const root = layout.byId.get(sheet.root.id)
+
   return sheet.summaries.flatMap((summary) => {
     const nodes = collectSubtree(layout, summary.nodeIds)
     if (nodes.length === 0) return []
 
-    const bounds = unionBounds(nodes)
-    const measured = measureNodeSize(summary.title, 1)
-    const width = measured.width
-    const height = measured.height
-    const x = bounds.x + bounds.width + SUMMARY_GAP
-    const y = bounds.y + (bounds.height - height) / 2
-    const startX = bounds.x + bounds.width
-    const startY = bounds.y + bounds.height / 2
-    const endX = x
-    const endY = y + height / 2
-    const midX = (startX + endX) / 2
-
-    return [
-      {
-        id: summary.id,
-        x,
-        y,
-        width,
-        height,
-        title: summary.title,
-        color: summary.color ?? theme.branchPalette[1] ?? theme.rootFill,
-        path: `M ${startX} ${startY} H ${midX} V ${endY} H ${endX}`,
-        bounds: {
-          x: startX,
-          y: Math.min(startY, endY) - 12,
-          width: endX - startX,
-          height: Math.abs(endY - startY) + 24,
-        },
-      },
-    ]
+    return [layoutSummary(summary, nodes, sheet.structure, theme, root)]
   })
 }
 

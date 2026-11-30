@@ -80,6 +80,7 @@ describe('SVG export', () => {
 
     expect(rendered.svg).toContain('data-boundary-id="b1"')
     expect(rendered.svg).toContain('data-summary-id="s1"')
+    expect(rendered.svg).toMatch(/data-summary-id="s1"><path d="[^"]*Q/)
     expect(rendered.svg).toContain('data-relationship-id="r1"')
     expect(rendered.svg).toContain('Group')
     expect(rendered.svg).toContain('Summary')

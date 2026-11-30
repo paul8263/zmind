@@ -29,7 +29,7 @@ describe('layout decorations', () => {
     expect(layout.boundaries).toHaveLength(1)
     expect(layout.summaries).toHaveLength(1)
     expect(layout.relationships).toHaveLength(1)
-    expect(layout.summaries[0].path).toContain('H')
+    expect(layout.summaries[0].path).toContain('Q')
     expect(layout.relationships[0].path).toMatch(/^M /)
     expect(layout.bounds.width).toBeGreaterThan(0)
   })
