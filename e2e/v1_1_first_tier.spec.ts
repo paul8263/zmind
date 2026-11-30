@@ -118,9 +118,9 @@ test('applies a style to every selected topic', async ({ page }) => {
   await expect(branches.nth(1)).toHaveCSS('border-radius', '0px')
 })
 
-test('inserts an image into a topic', async ({ page }) => {
+test('inserts an image into a topic without squeezing the title', async ({ page }) => {
   const png =
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII='
+    'iVBORw0KGgoAAAANSUhEUgAAAUAAAADwCAYAAABxLb1rAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAMrSURBVHhe7dQxAQAgDMCwqUMYmvAHPxaaI08FdNY+F6Bo/gBQYYBAlgECWQYIZBkgkGWAQJYBAlkGCGQZIJBlgECWAQJZBghkGSCQZYBAlgECWQYIZBkgkGWAQJYBAlkGCGQZIJBlgECWAQJZBghkGSCQZYBAlgECWQYIZBkgkGWAQJYBAlkGCGQZIJBlgECWAQJZBghkGSCQZYBAlgECWQYIZBkgkGWAQJYBAlkGCGQZIJBlgECWAQJZBghkGSCQZYBAlgECWQYIZBkgkGWAQJYBAlkGCGQZIJBlgECWAQJZBghkGSCQZYBAlgECWQYIZBkgkGWAQJYBAlkGCGQZIJBlgECWAQJZBghkGSCQZYBAlgECWQYIZBkgkGWAQJYBAlkGCGQZIJBlgECWAQJZBghkGSCQZYBAlgECWQYIZBkgkGWAQJYBAlkGCGQZIJBlgECWAQJZBghkGSCQZYBAlgECWQYIZBkgkGWAQJYBAlkGCGQZIJBlgECWAQJZBghkGSCQZYBAlgECWQYIZBkgkGWAQJYBAlkGCGQZIJBlgECWAQJZBghkGSCQZYBAlgECWQYIZBkgkGWAQJYBAlkGCGQZIJBlgECWAQJZBghkGSCQZYBAlgECWQYIZBkgkGWAQJYBAlkGCGQZIJBlgECWAQJZBghkGSCQZYBAlgECWQYIZBkgkGWAQJYBAlkGCGQZIJBlgECWAQJZBghkGSCQZYBAlgECWQYIZBkgkGWAQJYBAlkGCGQZIJBlgECWAQJZBghkGSCQZYBAlgECWQYIZBkgkGWAQJYBAlkGCGQZIJBlgECWAQJZBghkGSCQZYBAlgECWQYIZBkgkGWAQJYBAlkGCGQZIJBlgECWAQJZBghkGSCQZYBAlgECWQYIZBkgkGWAQJYBAlkGCGQZIJBlgECWAQJZBghkGSCQZYBAlgECWQYIZBkgkGWAQJYBAlkGCGQZIJBlgECWAQJZBghkGSCQZYBAlgECWQYIZBkgkGWAQJYBAlkGCGQZIJBlgECWAQJZBghkGSCQZYBAlgECWQYIZBkgkGWAQJYBAlkGCGQZIJBlgECWAQJZBghkGSCQZYBAlgECWQYIZBkgkGWAQJYBAlkGCGQZIJBlgECWAQJZBghkGSCQZYBAlgECWQYIZBkgkGWAQJYD56yT5kpd2uNAAAAAASUVORK5CYII='
   const branch = page.locator('[data-node-id][data-depth="1"]').first()
 
   await page.locator('[data-toggle-inspector]').click()
@@ -131,12 +131,22 @@ test('inserts an image into a topic', async ({ page }) => {
   await page.locator('[data-image-insert]').click()
   const chooser = await chooserPromise
   await chooser.setFiles({
-    name: 'pixel.png',
+    name: 'large.png',
     mimeType: 'image/png',
     buffer: Buffer.from(png, 'base64'),
   })
 
   await expect(page.locator('[data-image-preview]')).toBeVisible()
-  await expect(branch.locator('[data-node-image]')).toBeVisible()
+  const image = branch.locator('[data-node-image] img')
+  await expect(image).toBeVisible()
+  await expect(image).toHaveCSS('max-width', '160px')
+
+  const imageBox = await image.boundingBox()
+  expect(imageBox).not.toBeNull()
+  expect(imageBox?.width ?? 0).toBeLessThanOrEqual(161)
+
+  const titleBox = await branch.locator('[data-node-content] > span').boundingBox()
+  expect(titleBox).not.toBeNull()
+  expect(titleBox?.width ?? 0).toBeGreaterThan(100)
 })
 

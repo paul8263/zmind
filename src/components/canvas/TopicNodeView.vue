@@ -185,7 +185,7 @@ function handleContextMenu(event: MouseEvent) {
 <template>
   <div
     class="absolute flex cursor-grab items-center transition-shadow select-none active:cursor-grabbing motion-safe:transition-[left,top,box-shadow] motion-safe:duration-150 motion-safe:ease-out"
-    :class="{ 'opacity-30': dragging, 'flex-wrap content-center': hasImage }"
+    :class="{ 'opacity-30': dragging, 'flex-col justify-center': hasImage }"
     :style="nodeStyle"
     :data-node-id="node.id"
     :data-depth="node.depth"
@@ -198,7 +198,7 @@ function handleContextMenu(event: MouseEvent) {
   >
     <div
       v-if="hasImage && imageLayout"
-      class="flex w-full justify-center"
+      class="mb-1.5 flex w-full justify-center"
       data-node-image
     >
       <img
@@ -211,52 +211,58 @@ function handleContextMenu(event: MouseEvent) {
     </div>
 
     <div
-      v-if="hasMarkers"
-      class="mr-1.5 flex shrink-0 items-center gap-1 self-start"
-      :style="{ marginTop: `${markerOffsetY}px` }"
-      data-node-markers
+      class="flex min-w-0 items-center"
+      :class="hasImage ? 'w-full' : 'flex-1'"
+      data-node-content
     >
-      <MarkerIcon
-        v-for="item in markerItems"
-        :key="markerKey(item.marker)"
-        :marker="item.marker"
-        :size="16"
+      <div
+        v-if="hasMarkers"
+        class="mr-1.5 flex shrink-0 items-center gap-1 self-start"
+        :style="{ marginTop: `${markerOffsetY}px` }"
+        data-node-markers
+      >
+        <MarkerIcon
+          v-for="item in markerItems"
+          :key="markerKey(item.marker)"
+          :marker="item.marker"
+          :size="16"
+        />
+      </div>
+
+      <div
+        v-if="editing"
+        :class="hasMarkers ? 'flex min-w-0 flex-1 items-center self-stretch' : 'contents'"
+      >
+        <NodeEditor :title="node.node.title" @commit="handleCommit" @cancel="handleCancel" />
+      </div>
+      <span
+        v-else
+        class="min-w-0 flex-1 break-words whitespace-pre-wrap"
+        :class="{ 'opacity-50': !node.node.title }"
+      >
+        <template v-if="!node.node.title">{{ t('topic.untitled') }}</template>
+        <template v-else>
+          <template v-for="(segment, index) in titleSegments" :key="index">
+            <mark
+              v-if="segment.match"
+              class="rounded bg-amber-200/80 px-0 text-inherit dark:bg-amber-400/30"
+              >{{ segment.text }}</mark
+            >
+            <template v-else>{{ segment.text }}</template>
+          </template>
+        </template>
+      </span>
+
+      <NodeIndicators
+        v-if="!editing && hasIndicators"
+        :notes="indicators.notes"
+        :link="indicators.link"
+        :note-title="noteTitle"
+        :link-title="linkTitle"
+        @open-notes="emit('openNotes', node.id)"
+        @open-link="emit('openLink', node.id)"
       />
     </div>
-
-    <div
-      v-if="editing"
-      :class="hasMarkers ? 'flex min-w-0 flex-1 items-center self-stretch' : 'contents'"
-    >
-      <NodeEditor :title="node.node.title" @commit="handleCommit" @cancel="handleCancel" />
-    </div>
-    <span
-      v-else
-      class="min-w-0 flex-1 break-words whitespace-pre-wrap"
-      :class="{ 'opacity-50': !node.node.title }"
-    >
-      <template v-if="!node.node.title">{{ t('topic.untitled') }}</template>
-      <template v-else>
-        <template v-for="(segment, index) in titleSegments" :key="index">
-          <mark
-            v-if="segment.match"
-            class="rounded bg-amber-200/80 px-0 text-inherit dark:bg-amber-400/30"
-            >{{ segment.text }}</mark
-          >
-          <template v-else>{{ segment.text }}</template>
-        </template>
-      </template>
-    </span>
-
-    <NodeIndicators
-      v-if="!editing && hasIndicators"
-      :notes="indicators.notes"
-      :link="indicators.link"
-      :note-title="noteTitle"
-      :link-title="linkTitle"
-      @open-notes="emit('openNotes', node.id)"
-      @open-link="emit('openLink', node.id)"
-    />
 
     <button
       v-if="hasChildren"

@@ -103,7 +103,7 @@ describe('TopicNodeView', () => {
 
     const container = wrapper.element as HTMLElement
     const markerGroup = container.querySelector('[data-node-markers]')
-    const text = Array.from(container.children).find((child) => child.tagName === 'SPAN')
+    const text = container.querySelector('[data-node-content] > span')
 
     expect(markerGroup).not.toBeNull()
     expect(text).toBeDefined()

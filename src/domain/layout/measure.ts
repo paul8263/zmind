@@ -6,8 +6,8 @@ import { getEffectiveFont, type NodeVisualStyle } from './style'
 
 export const INDICATOR_SIZE = 12
 export const INDICATOR_GAP = 4
-export const IMAGE_MAX_WIDTH = 220
-export const IMAGE_MAX_HEIGHT = 160
+export const IMAGE_MAX_WIDTH = 160
+export const IMAGE_MAX_HEIGHT = 120
 export const IMAGE_GAP = 6
 
 export interface ImageLayout {

@@ -70,11 +70,11 @@ describe('node measurement', () => {
     const base = measureNodeSize('Tab 创建子主题', 2)
     const measured = measureNodeSize('Tab 创建子主题', 2, undefined, undefined, undefined, {
       src: 'asset:image.png',
-      width: 440,
-      height: 320,
+      width: 320,
+      height: 240,
     })
 
-    expect(measured.imageLayout).toEqual({ width: 220, height: 160 })
+    expect(measured.imageLayout).toEqual({ width: 160, height: 120 })
     expect(measured.height).toBeGreaterThan(base.height)
     expect(measured.width).toBeGreaterThanOrEqual(measured.imageLayout?.width ?? 0)
   })
