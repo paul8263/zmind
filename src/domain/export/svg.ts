@@ -211,7 +211,7 @@ export function renderDocumentSvg(
       const label = relationship.label
         ? `<text x="${number(relationship.labelX)}" y="${number(relationship.labelY)}" fill="${escapeXml(relationship.color)}" font-family="${escapeXml(FONT_FAMILY)}" font-size="11" text-anchor="middle" dominant-baseline="central" paint-order="stroke" stroke="${escapeXml(theme.canvasBg)}" stroke-width="4">${escapeXml(relationship.label)}</text>`
         : ''
-      return `<g data-relationship-id="${escapeXml(relationship.id)}"><path d="${escapeXml(relationship.path)}" fill="none" stroke="${escapeXml(relationship.color)}" stroke-width="${number(relationship.width)}"${dash}${end}${start} stroke-linecap="round"/>${label}</g>`
+      return `<g data-relationship-id="${escapeXml(relationship.id)}"><path d="${escapeXml(relationship.path)}" fill="none" stroke="${escapeXml(relationship.color)}" stroke-width="${number(relationship.width)}"${dash}${end}${start} stroke-linecap="round" stroke-linejoin="round"/>${label}</g>`
     })
     .join('')
 

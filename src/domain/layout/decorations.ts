@@ -6,6 +6,7 @@ import type {
   RelationshipLayout,
   SummaryLayout,
 } from './logical'
+import { routeRelationship } from './relationship-route'
 import type { MindMapSheet } from '@/domain/model/types'
 import type { MindMapTheme } from '@/domain/theme'
 
@@ -133,11 +134,53 @@ function layoutRelationships(
   sheet: MindMapSheet,
   layout: LayoutResult,
   theme: MindMapTheme,
+  summaries: SummaryLayout[],
 ): RelationshipLayout[] {
+  const obstacles = [
+    ...layout.nodes.map((node) => ({
+      id: node.id,
+      x: node.x,
+      y: node.y,
+      width: node.width,
+      height: node.height,
+    })),
+    ...summaries.map((summary) => ({
+      id: summary.id,
+      x: summary.x,
+      y: summary.y,
+      width: summary.width,
+      height: summary.height,
+    })),
+  ]
+
   return sheet.relationships.flatMap((relationship) => {
     const from = layout.byId.get(relationship.fromId)
     const to = layout.byId.get(relationship.toId)
     if (!from || !to) return []
+
+    const route = routeRelationship(
+      { x: from.x, y: from.y, width: from.width, height: from.height },
+      { x: to.x, y: to.y, width: to.width, height: to.height },
+      obstacles.filter((obstacle) => obstacle.id !== from.id && obstacle.id !== to.id),
+    )
+    const color = relationship.style?.color ?? theme.branchPalette[0] ?? theme.rootFill
+
+    if (route) {
+      return [
+        {
+          id: relationship.id,
+          path: route.path,
+          label: relationship.label,
+          color,
+          width: relationship.style?.width ?? 2,
+          dasharray: relationship.style?.dashed ? '6 5' : undefined,
+          arrow: relationship.style?.arrow ?? 'target',
+          labelX: route.labelX,
+          labelY: route.labelY,
+          bounds: route.bounds,
+        },
+      ]
+    }
 
     const { start, end, normal } = edgeAnchors(from, to)
     const dx = end.x - start.x
@@ -161,7 +204,7 @@ function layoutRelationships(
         id: relationship.id,
         path: `M ${start.x} ${start.y} C ${control1.x} ${control1.y}, ${control2.x} ${control2.y}, ${end.x} ${end.y}`,
         label: relationship.label,
-        color: relationship.style?.color ?? theme.branchPalette[0] ?? theme.rootFill,
+        color,
         width: relationship.style?.width ?? 2,
         dasharray: relationship.style?.dashed ? '6 5' : undefined,
         arrow: relationship.style?.arrow ?? 'target',
@@ -185,7 +228,7 @@ export function decorateLayout(
 ): LayoutResult {
   const boundaries = layoutBoundaries(sheet, layout, theme)
   const summaries = layoutSummaries(sheet, layout, theme)
-  const relationships = layoutRelationships(sheet, layout, theme)
+  const relationships = layoutRelationships(sheet, layout, theme, summaries)
 
   const extraRects = [
     ...boundaries.map((boundary) => ({

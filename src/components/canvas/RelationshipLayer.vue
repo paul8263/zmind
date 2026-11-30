@@ -57,6 +57,7 @@ const emit = defineEmits<{
             : undefined
         "
         stroke-linecap="round"
+        stroke-linejoin="round"
         pointer-events="stroke"
         class="cursor-pointer"
         @pointerdown.stop
