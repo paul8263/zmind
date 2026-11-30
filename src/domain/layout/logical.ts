@@ -2,8 +2,9 @@ import type { MindMapSheet, Structure, TopicNode } from '@/domain/model/types'
 import type { MarkerLayout } from '@/domain/markers/layout'
 import { CLASSIC_THEME, type MindMapTheme } from '@/domain/theme'
 
-import { measureNodeSize, nodeIndicators, type NodeIndicators } from './measure'
+import { measureNodeSize, nodeIndicators, type ImageLayout, type NodeIndicators } from './measure'
 import type { NodeVisualStyle } from './style'
+import { decorateLayout } from './decorations'
 
 export const H_GAP = 64
 export const V_GAP = 18
@@ -31,6 +32,7 @@ export interface LayoutNode {
   visual: NodeVisualStyle
   markerLayout: MarkerLayout | null
   indicators: NodeIndicators
+  imageLayout: ImageLayout | null
 }
 
 export interface Connection {
@@ -41,20 +43,71 @@ export interface Connection {
   color: string
   width: number
   dasharray?: string
+  kind?: 'curve' | 'straight' | 'bracket'
+  bounds: Rect
+}
+
+export interface GuideLine {
+  id: string
+  x1: number
+  y1: number
+  x2: number
+  y2: number
+  color: string
+  width: number
+  dasharray?: string
+}
+
+export interface BoundaryLayout {
+  id: string
+  x: number
+  y: number
+  width: number
+  height: number
+  label?: string
+  color: string
+}
+
+export interface SummaryLayout {
+  id: string
+  x: number
+  y: number
+  width: number
+  height: number
+  title: string
+  color: string
+  path: string
+  bounds: Rect
+}
+
+export interface RelationshipLayout {
+  id: string
+  path: string
+  label?: string
+  color: string
+  width: number
+  dasharray?: string
+  arrow: 'target' | 'both' | 'none'
+  labelX: number
+  labelY: number
   bounds: Rect
 }
 
 export interface LayoutResult {
   nodes: LayoutNode[]
   connections: Connection[]
+  guides: GuideLine[]
+  boundaries: BoundaryLayout[]
+  summaries: SummaryLayout[]
+  relationships: RelationshipLayout[]
   byId: Map<string, LayoutNode>
   bounds: Rect
 }
 
-type Orientation = 'horizontal' | 'vertical'
-type HorizontalDirection = 'right' | 'left'
+export type Orientation = 'horizontal' | 'vertical'
+export type HorizontalDirection = 'right' | 'left'
 
-interface MeasuredNode {
+export interface MeasuredNode {
   node: TopicNode
   width: number
   height: number
@@ -64,25 +117,37 @@ interface MeasuredNode {
   children: MeasuredNode[]
   markerLayout: MarkerLayout | null
   indicators: NodeIndicators
+  imageLayout: ImageLayout | null
 }
 
-function childrenBlockHeight(children: MeasuredNode[]): number {
+export function childrenBlockHeight(children: MeasuredNode[]): number {
   return (
     children.reduce((sum, child) => sum + child.subtreeHeight, 0) +
     Math.max(0, children.length - 1) * V_GAP
   )
 }
 
-function childrenBlockWidth(children: MeasuredNode[]): number {
+export function childrenBlockWidth(children: MeasuredNode[]): number {
   return (
     children.reduce((sum, child) => sum + child.subtreeWidth, 0) +
     Math.max(0, children.length - 1) * ORG_H_GAP
   )
 }
 
-function measureSubtree(node: TopicNode, depth: number, orientation: Orientation): MeasuredNode {
+export function measureSubtree(
+  node: TopicNode,
+  depth: number,
+  orientation: Orientation,
+): MeasuredNode {
   const indicators = nodeIndicators(node)
-  const size = measureNodeSize(node.title, depth, node.style, node.markers, indicators)
+  const size = measureNodeSize(
+    node.title,
+    depth,
+    node.style,
+    node.markers,
+    indicators,
+    node.image,
+  )
   const children = node.collapsed
     ? []
     : node.children.map((child) => measureSubtree(child, depth + 1, orientation))
@@ -100,6 +165,7 @@ function measureSubtree(node: TopicNode, depth: number, orientation: Orientation
       visual: size.visual,
       markerLayout: size.markerLayout,
       indicators: size.indicators,
+      imageLayout: size.imageLayout,
       subtreeWidth: Math.max(size.width, blockWidth),
       subtreeHeight: size.height + (children.length ? ORG_V_GAP + maxChildHeight : 0),
       children,
@@ -118,13 +184,14 @@ function measureSubtree(node: TopicNode, depth: number, orientation: Orientation
     visual: size.visual,
     markerLayout: size.markerLayout,
     indicators: size.indicators,
+    imageLayout: size.imageLayout,
     subtreeWidth: size.width + (children.length ? H_GAP + maxChildWidth : 0),
     subtreeHeight: Math.max(size.height, blockHeight),
     children,
   }
 }
 
-function createLayoutNode(
+export function createLayoutNode(
   measured: MeasuredNode,
   x: number,
   y: number,
@@ -146,10 +213,11 @@ function createLayoutNode(
     visual: measured.visual,
     markerLayout: measured.markerLayout,
     indicators: measured.indicators,
+    imageLayout: measured.imageLayout,
   }
 }
 
-function childColor(
+export function childColor(
   depth: number,
   index: number,
   branchColor: string,
@@ -158,7 +226,7 @@ function childColor(
   return depth === 0 ? theme.branchPalette[index % theme.branchPalette.length] : branchColor
 }
 
-function placeHorizontal(
+export function placeHorizontal(
   measured: MeasuredNode,
   left: number,
   top: number,
@@ -202,7 +270,7 @@ function placeHorizontal(
   return layoutNode
 }
 
-function placeVertical(
+export function placeVertical(
   measured: MeasuredNode,
   left: number,
   top: number,
@@ -280,6 +348,37 @@ function createConnection(parent: LayoutNode, child: LayoutNode, structure: Stru
   const startY = parent.y + parent.height / 2
   const endX = leftward ? child.x + child.width : child.x
   const endY = child.y + child.height / 2
+
+  if (structure === 'bracket') {
+    const midX = (startX + endX) / 2
+
+    return {
+      id,
+      parentId: parent.id,
+      childId: child.id,
+      color,
+      width,
+      dasharray,
+      kind: 'bracket',
+      bounds: connectionBounds(startX, startY, endX, endY, 0),
+      path: `M ${startX} ${startY} H ${midX} V ${endY} H ${endX}`,
+    }
+  }
+
+  if (structure === 'fishbone' || structure === 'timeline') {
+    return {
+      id,
+      parentId: parent.id,
+      childId: child.id,
+      color,
+      width,
+      dasharray,
+      kind: 'straight',
+      bounds: connectionBounds(startX, startY, endX, endY, 0),
+      path: `M ${startX} ${startY} L ${endX} ${endY}`,
+    }
+  }
+
   const curve = Math.max(Math.abs(endX - startX) * 0.5, 24)
 
   return {
@@ -289,6 +388,7 @@ function createConnection(parent: LayoutNode, child: LayoutNode, structure: Stru
     color,
     width,
     dasharray,
+    kind: 'curve',
     bounds: connectionBounds(startX, startY, endX, endY, curve),
     path: leftward
       ? `M ${startX} ${startY} C ${startX - curve} ${startY}, ${endX + curve} ${endY}, ${endX} ${endY}`
@@ -296,7 +396,11 @@ function createConnection(parent: LayoutNode, child: LayoutNode, structure: Stru
   }
 }
 
-function finishLayout(nodes: LayoutNode[], structure: Structure): LayoutResult {
+export function finishLayout(
+  nodes: LayoutNode[],
+  structure: Structure,
+  guides: GuideLine[] = [],
+): LayoutResult {
   const byId = new Map(nodes.map((node) => [node.id, node]))
 
   for (const layoutNode of nodes) {
@@ -313,14 +417,24 @@ function finishLayout(nodes: LayoutNode[], structure: Structure): LayoutResult {
       createConnection(byId.get(node.parentId as string) as LayoutNode, node, structure),
     )
 
-  const minX = Math.min(...nodes.map((node) => node.x))
-  const minY = Math.min(...nodes.map((node) => node.y))
-  const maxX = Math.max(...nodes.map((node) => node.x + node.width))
-  const maxY = Math.max(...nodes.map((node) => node.y + node.height))
+  const minX = Math.min(...nodes.map((node) => node.x), ...guides.map((line) => Math.min(line.x1, line.x2)))
+  const minY = Math.min(...nodes.map((node) => node.y), ...guides.map((line) => Math.min(line.y1, line.y2)))
+  const maxX = Math.max(
+    ...nodes.map((node) => node.x + node.width),
+    ...guides.map((line) => Math.max(line.x1, line.x2)),
+  )
+  const maxY = Math.max(
+    ...nodes.map((node) => node.y + node.height),
+    ...guides.map((line) => Math.max(line.y1, line.y2)),
+  )
 
   return {
     nodes,
     connections,
+    guides,
+    boundaries: [],
+    summaries: [],
+    relationships: [],
     byId,
     bounds: {
       x: minX,
@@ -418,20 +532,120 @@ function layoutBoth(doc: MindMapSheet, theme: MindMapTheme): LayoutResult {
   return finishLayout(nodes, doc.structure)
 }
 
+function layoutAlternating(
+  doc: MindMapSheet,
+  theme: MindMapTheme,
+  kind: 'fishbone' | 'timeline',
+): LayoutResult {
+  const measured = measureSubtree(doc.root, 0, 'horizontal')
+  const nodes: LayoutNode[] = []
+  const guides: GuideLine[] = []
+  const axisY = 0
+  const rootLayout = createLayoutNode(
+    measured,
+    0,
+    axisY - measured.height / 2,
+    0,
+    null,
+    theme.rootFill,
+  )
+  nodes.push(rootLayout)
+
+  const offset = kind === 'fishbone' ? 120 : 90
+  let left = measured.width + H_GAP
+
+  for (let index = 0; index < measured.children.length; index += 1) {
+    const child = measured.children[index]
+    const above = index % 2 === 0
+    const top = above ? axisY - offset - child.subtreeHeight : axisY + offset
+    const color = childColor(0, index, theme.rootFill, theme)
+    const childLayout = placeHorizontal(
+      child,
+      left,
+      top,
+      1,
+      measured.node.id,
+      color,
+      'right',
+      theme,
+      nodes,
+    )
+
+    const centerX = childLayout.x + childLayout.width / 2
+    const centerY = childLayout.y + childLayout.height / 2
+
+    if (kind === 'fishbone') {
+      guides.push({
+        id: `rib-${index}`,
+        x1: left - H_GAP / 2,
+        y1: axisY,
+        x2: centerX,
+        y2: centerY,
+        color,
+        width: 1.5,
+      })
+    } else {
+      guides.push({
+        id: `tick-${index}`,
+        x1: centerX,
+        y1: axisY,
+        x2: centerX,
+        y2: centerY,
+        color,
+        width: 1.5,
+        dasharray: '4 4',
+      })
+    }
+
+    left += child.subtreeWidth + H_GAP
+  }
+
+  guides.unshift({
+    id: 'spine',
+    x1: measured.width,
+    y1: axisY,
+    x2: Math.max(left, measured.width),
+    y2: axisY,
+    color: theme.rootFill,
+    width: 2,
+  })
+
+  return finishLayout(nodes, doc.structure, guides)
+}
+
 export function layoutDocument(
   doc: MindMapSheet,
   theme: MindMapTheme = CLASSIC_THEME,
 ): LayoutResult {
+  let result: LayoutResult
+
   switch (doc.structure) {
     case 'logic-left':
-      return layoutHorizontal(doc, 'left', theme)
+      result = layoutHorizontal(doc, 'left', theme)
+      break
     case 'logic-both':
-      return layoutBoth(doc, theme)
+      result = layoutBoth(doc, theme)
+      break
     case 'org-down':
-      return layoutVertical(doc, theme)
-    case 'logic-right':
+      result = layoutVertical(doc, theme)
+      break
     case 'mind-map':
+      result = layoutBoth(doc, theme)
+      break
+    case 'fishbone':
+      result = layoutAlternating(doc, theme, 'fishbone')
+      break
+    case 'timeline':
+      result = layoutAlternating(doc, theme, 'timeline')
+      break
+    case 'bracket':
+      result = layoutHorizontal(doc, 'right', theme)
+      break
+    case 'logic-right':
     default:
-      return layoutHorizontal(doc, 'right', theme)
+      result = layoutHorizontal(doc, 'right', theme)
+      break
   }
+
+  return decorateLayout(doc, result, theme)
 }

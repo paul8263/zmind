@@ -1,6 +1,7 @@
 import { layoutDocument } from '@/domain/layout/logical'
 import { borderMetrics } from '@/domain/layout/border'
 import {
+  IMAGE_GAP,
   INDICATOR_GAP,
   INDICATOR_SIZE,
   indicatorWidth,
@@ -15,6 +16,7 @@ import type { MindMapTheme } from '@/domain/theme'
 export interface SvgExportOptions {
   padding?: number
   untitledTitle?: string
+  resolveImage?: (src: string) => string
 }
 
 export interface RenderedSvg {
@@ -83,6 +85,7 @@ export function renderDocumentSvg(
         node.node.style,
         node.node.markers,
         node.indicators,
+        node.node.image,
       ).lines
       const lineHeight = Math.round(style.fontSize * style.lineHeight)
       const contentX = node.x + borders.full + style.paddingX
@@ -93,13 +96,23 @@ export function renderDocumentSvg(
       const indicatorSpace = indicatorWidth(node.indicators)
       const textStartX = contentX + markerWidth + markerGap
       const textWidth = contentWidth - markerWidth - markerGap - indicatorSpace
+      const imageSpaceHeight = node.imageLayout ? node.imageLayout.height + IMAGE_GAP : 0
       const textHeight = lines.length * lineHeight
-      const contentHeight = Math.max(textHeight, markerLayout?.height ?? 0)
+      const textBlockHeight = Math.max(textHeight, markerLayout?.height ?? 0)
+      const contentHeight = textBlockHeight + imageSpaceHeight
       const contentBoxHeight = node.height - borders.full * 2 - borders.bottom
       const contentTop = node.y + borders.full + (contentBoxHeight - contentHeight) / 2
-      const textTop = contentTop + (contentHeight - textHeight) / 2
+      const imageTop = contentTop
+      const textTop = contentTop + imageSpaceHeight + (textBlockHeight - textHeight) / 2
       const startY = textTop + lineHeight / 2
       const markerTop = textTop + Math.max(0, (lineHeight - MARKER_SIZE) / 2)
+      const imageSrc = node.node.image?.src
+        ? (options.resolveImage?.(node.node.image.src) ?? node.node.image.src)
+        : ''
+      const image =
+        node.imageLayout && imageSrc
+          ? `<image data-node-image="true" x="${number(contentX + (contentWidth - node.imageLayout.width) / 2)}" y="${number(imageTop)}" width="${number(node.imageLayout.width)}" height="${number(node.imageLayout.height)}" href="${escapeXml(imageSrc)}" preserveAspectRatio="xMidYMid meet"/>`
+          : ''
       const hasBorder =
         style.borderWidth > 0 &&
         (style.shape === 'rounded' || style.shape === 'rect' || style.shape === 'ellipse')
@@ -153,11 +166,63 @@ export function renderDocumentSvg(
         ? renderIndicatorSvg('link', indicatorX, indicatorY, style.textColor)
         : ''
 
-      return `<g data-node-id="${escapeXml(node.id)}">${shape}${text}${markers}${indicators}${linkIndicator}</g>`
+      return `<g data-node-id="${escapeXml(node.id)}">${shape}${image}${text}${markers}${indicators}${linkIndicator}</g>`
     })
     .join('')
 
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img"><rect width="100%" height="100%" fill="${escapeXml(theme.canvasBg)}"/><g transform="translate(${number(padding - layout.bounds.x)} ${number(padding - layout.bounds.y)})">${connections}${nodes}</g></svg>`
+  const boundaries = layout.boundaries
+    .map(
+      (boundary) =>
+        `<g data-boundary-id="${escapeXml(boundary.id)}"><rect x="${number(boundary.x)}" y="${number(boundary.y)}" width="${number(boundary.width)}" height="${number(boundary.height)}" rx="10" fill="${escapeXml(boundary.color)}" fill-opacity="0.06" stroke="${escapeXml(boundary.color)}" stroke-width="1.5" stroke-dasharray="6 4"/>${
+          boundary.label
+            ? `<text x="${number(boundary.x + 10)}" y="${number(boundary.y + 16)}" fill="${escapeXml(boundary.color)}" font-family="${escapeXml(FONT_FAMILY)}" font-size="11" font-weight="600">${escapeXml(boundary.label)}</text>`
+            : ''
+        }</g>`,
+    )
+    .join('')
+
+  const guides = layout.guides
+    .map((guide) => {
+      const dash = guide.dasharray ? ` stroke-dasharray="${escapeXml(guide.dasharray)}"` : ''
+      return `<line x1="${number(guide.x1)}" y1="${number(guide.y1)}" x2="${number(guide.x2)}" y2="${number(guide.y2)}" stroke="${escapeXml(guide.color)}" stroke-width="${number(guide.width)}"${dash} stroke-linecap="round"/>`
+    })
+    .join('')
+
+  const relationshipMarkers = layout.relationships
+
+    .map(
+      (relationship) =>
+        `<marker id="zmind-arrow-${escapeXml(relationship.id)}" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M 0 0 L 8 4 L 0 8 z" fill="${escapeXml(relationship.color)}"/></marker>`,
+    )
+    .join('')
+
+  const relationships = layout.relationships
+    .map((relationship) => {
+      const marker = `zmind-arrow-${relationship.id}`
+      const end =
+        relationship.arrow === 'target' || relationship.arrow === 'both'
+          ? ` marker-end="url(#${escapeXml(marker)})"`
+          : ''
+      const start =
+        relationship.arrow === 'both' ? ` marker-start="url(#${escapeXml(marker)})"` : ''
+      const dash = relationship.dasharray
+        ? ` stroke-dasharray="${escapeXml(relationship.dasharray)}"`
+        : ''
+      const label = relationship.label
+        ? `<text x="${number(relationship.labelX)}" y="${number(relationship.labelY)}" fill="${escapeXml(relationship.color)}" font-family="${escapeXml(FONT_FAMILY)}" font-size="11" text-anchor="middle" dominant-baseline="central" paint-order="stroke" stroke="${escapeXml(theme.canvasBg)}" stroke-width="4">${escapeXml(relationship.label)}</text>`
+        : ''
+      return `<g data-relationship-id="${escapeXml(relationship.id)}"><path d="${escapeXml(relationship.path)}" fill="none" stroke="${escapeXml(relationship.color)}" stroke-width="${number(relationship.width)}"${dash}${end}${start} stroke-linecap="round"/>${label}</g>`
+    })
+    .join('')
+
+  const summaries = layout.summaries
+    .map((summary) => {
+      const text = escapeXml(summary.title)
+      return `<g data-summary-id="${escapeXml(summary.id)}"><path d="${escapeXml(summary.path)}" fill="none" stroke="${escapeXml(summary.color)}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><rect x="${number(summary.x)}" y="${number(summary.y)}" width="${number(summary.width)}" height="${number(summary.height)}" rx="8" fill="${escapeXml(theme.nodeFill)}" stroke="${escapeXml(summary.color)}" stroke-width="2"/><text x="${number(summary.x + summary.width / 2)}" y="${number(summary.y + summary.height / 2)}" fill="${escapeXml(theme.nodeText)}" font-family="${escapeXml(FONT_FAMILY)}" font-size="13" text-anchor="middle" dominant-baseline="central">${text}</text></g>`
+    })
+    .join('')
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img"><defs>${relationshipMarkers}</defs><rect width="100%" height="100%" fill="${escapeXml(theme.canvasBg)}"/><g transform="translate(${number(padding - layout.bounds.x)} ${number(padding - layout.bounds.y)})">${boundaries}${guides}${connections}${relationships}${summaries}${nodes}</g></svg>`
 
   return { svg, width, height }
 }

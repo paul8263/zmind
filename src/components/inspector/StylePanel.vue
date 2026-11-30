@@ -69,8 +69,9 @@ const showRadius = computed(
 )
 
 function patchStyle(patch: Partial<NodeStyle>) {
-  const id = docStore.selectedNodeId
-  if (id) docStore.updateNodeStyle(id, patch)
+  if (docStore.selectedNodeIds.length > 0) {
+    docStore.updateNodeStyleMany(docStore.selectedNodeIds, patch)
+  }
 }
 
 function setShape(shape: NodeShape) {
@@ -110,8 +111,9 @@ function onLineStyle(event: Event) {
 }
 
 function resetStyle() {
-  const id = docStore.selectedNodeId
-  if (id) docStore.resetNodeStyle(id)
+  if (docStore.selectedNodeIds.length > 0) {
+    docStore.resetNodeStyleMany(docStore.selectedNodeIds)
+  }
 }
 </script>
 

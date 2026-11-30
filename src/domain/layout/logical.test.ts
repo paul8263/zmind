@@ -75,6 +75,44 @@ describe('logical layout', () => {
     expect(layoutNode?.indicators).toEqual({ notes: true, link: true })
   })
 
+  it('lays out the mind-map structure on both sides', () => {
+    const doc = makeDocument()
+    doc.structure = 'mind-map'
+    const layout = layoutDocument(doc)
+    const root = layout.byId.get(doc.root.id)
+    if (!root) throw new Error('missing root')
+
+    const left = root.children.filter((child) => child.x < root.x)
+    const right = root.children.filter((child) => child.x > root.x)
+    expect(left.length).toBeGreaterThan(0)
+    expect(right.length).toBeGreaterThan(0)
+  })
+
+  it('lays out fishbone and timeline with guide lines', () => {
+    const fishbone = makeDocument()
+    fishbone.structure = 'fishbone'
+    const fishboneLayout = layoutDocument(fishbone)
+    expect(fishboneLayout.guides.length).toBeGreaterThan(1)
+    expect(fishboneLayout.nodes).toHaveLength(4)
+
+    const timeline = makeDocument()
+    timeline.structure = 'timeline'
+    const timelineLayout = layoutDocument(timeline)
+    expect(timelineLayout.guides.length).toBeGreaterThan(1)
+    expect(timelineLayout.connections.every((connection) => connection.kind === 'straight')).toBe(
+      true,
+    )
+  })
+
+  it('uses bracket connection paths for the bracket structure', () => {
+    const doc = makeDocument()
+    doc.structure = 'bracket'
+    const layout = layoutDocument(doc)
+
+    expect(layout.connections.every((connection) => connection.kind === 'bracket')).toBe(true)
+    expect(layout.connections[0].path).toContain('H')
+  })
+
   it('mirrors the layout to the left for logic-left', () => {
     const doc = makeDocument()
     doc.structure = 'logic-left'

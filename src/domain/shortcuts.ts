@@ -30,6 +30,10 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: 'Space', descriptionKey: 'shortcuts.collapse' },
       { keys: 'Alt + Arrow keys', descriptionKey: 'shortcuts.reorder' },
       { keys: 'Drag topic', descriptionKey: 'shortcuts.drag' },
+      { keys: 'Ctrl + A', descriptionKey: 'shortcuts.selectAll' },
+      { keys: 'Ctrl/Cmd + Click', descriptionKey: 'shortcuts.toggleSelect' },
+      { keys: 'Shift + Click', descriptionKey: 'shortcuts.rangeSelect' },
+      { keys: 'Shift + Drag', descriptionKey: 'shortcuts.marquee' },
     ],
   },
   {

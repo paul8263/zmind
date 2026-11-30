@@ -25,18 +25,21 @@ function isActive(marker: Marker): boolean {
 }
 
 function toggle(marker: Marker) {
-  const node = selected.value
-  if (node) docStore.toggleMarker(node.id, marker)
+  if (docStore.selectedNodeIds.length > 0) {
+    docStore.toggleMarkerMany(docStore.selectedNodeIds, marker)
+  }
 }
 
 function remove(type: MarkerType) {
-  const node = selected.value
-  if (node) docStore.removeMarker(node.id, type)
+  if (docStore.selectedNodeIds.length > 0) {
+    docStore.removeMarkerMany(docStore.selectedNodeIds, type)
+  }
 }
 
 function clear() {
-  const node = selected.value
-  if (node) docStore.clearMarkers(node.id)
+  if (docStore.selectedNodeIds.length > 0) {
+    docStore.clearMarkersMany(docStore.selectedNodeIds)
+  }
 }
 
 function label(marker: Marker): string {

@@ -1,4 +1,4 @@
-import type { Marker, NodeStyle, TopicNode } from '@/domain/model/types'
+import type { ImageRef, Marker, NodeStyle, TopicNode } from '@/domain/model/types'
 import { MARKER_TEXT_GAP, layoutMarkerRow, type MarkerLayout } from '@/domain/markers/layout'
 
 import { borderMetrics } from './border'
@@ -6,6 +6,14 @@ import { getEffectiveFont, type NodeVisualStyle } from './style'
 
 export const INDICATOR_SIZE = 12
 export const INDICATOR_GAP = 4
+export const IMAGE_MAX_WIDTH = 220
+export const IMAGE_MAX_HEIGHT = 160
+export const IMAGE_GAP = 6
+
+export interface ImageLayout {
+  width: number
+  height: number
+}
 
 export interface NodeIndicators {
   notes: boolean
@@ -26,6 +34,18 @@ export function indicatorWidth(indicators: NodeIndicators | null | undefined): n
   if (count === 0) return 0
 
   return count * INDICATOR_SIZE + (count - 1) * INDICATOR_GAP + INDICATOR_GAP
+}
+
+export function measureImage(image: ImageRef | undefined): ImageLayout | null {
+  const width = image?.width ?? 0
+  const height = image?.height ?? 0
+  if (width <= 0 || height <= 0) return null
+
+  const scale = Math.min(1, IMAGE_MAX_WIDTH / width, IMAGE_MAX_HEIGHT / height)
+  return {
+    width: Math.round(width * scale),
+    height: Math.round(height * scale),
+  }
 }
 
 let context: CanvasRenderingContext2D | null | undefined
@@ -102,6 +122,7 @@ export interface MeasuredNodeSize {
   visual: NodeVisualStyle
   markerLayout: MarkerLayout | null
   indicators: NodeIndicators
+  imageLayout: ImageLayout | null
 }
 
 export function measureNodeSize(
@@ -110,6 +131,7 @@ export function measureNodeSize(
   nodeStyle?: NodeStyle,
   markers?: Marker[],
   indicators?: NodeIndicators,
+  image?: ImageRef,
 ): MeasuredNodeSize {
   const { fontSize, fontWeight, font, visual } = getEffectiveFont(depth, nodeStyle)
   const effectiveVisual: NodeVisualStyle = { ...visual, fontSize, fontWeight }
@@ -122,16 +144,19 @@ export function measureNodeSize(
   const markerWidth = markerLayout ? markerLayout.width + MARKER_TEXT_GAP : 0
   const resolvedIndicators: NodeIndicators = indicators ?? { notes: false, link: false }
   const indicatorsWidth = indicatorWidth(resolvedIndicators)
+  const imageLayout = measureImage(image)
+  const imageSpaceHeight = imageLayout ? imageLayout.height + IMAGE_GAP : 0
   const textMaxWidth = Math.max(40, contentMaxWidth - markerWidth - indicatorsWidth)
   const lines = wrapText(title, textMaxWidth, font)
   const textWidth = lines.reduce((max, line) => Math.max(max, measureTextWidth(line, font)), 0)
-  const contentWidth = markerWidth + textWidth + indicatorsWidth
+  const contentWidth = Math.max(markerWidth + textWidth + indicatorsWidth, imageLayout?.width ?? 0)
   const width = Math.min(
     visual.maxWidth,
     Math.max(visual.minWidth, contentWidth + visual.paddingX * 2 + borders.horizontal),
   )
   const lineHeight = Math.round(fontSize * 1.45)
-  const contentHeight = Math.max(lines.length * lineHeight, markerLayout?.height ?? 0)
+  const textHeight = Math.max(lines.length * lineHeight, markerLayout?.height ?? 0)
+  const contentHeight = textHeight + imageSpaceHeight
   const height = Math.max(
     contentHeight + visual.paddingY * 2 + borders.vertical,
     fontSize + visual.paddingY * 2 + borders.vertical,
@@ -144,5 +169,6 @@ export function measureNodeSize(
     visual: effectiveVisual,
     markerLayout,
     indicators: resolvedIndicators,
+    imageLayout,
   }
 }

@@ -47,7 +47,7 @@ export function createWorkbookFromSheet(sheet: MindMapSheet, title = sheet.title
   const now = new Date().toISOString()
 
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     id: createId('workbook'),
     title,
     sheets: [sheet],

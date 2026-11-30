@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, Link2, StickyNote } from '@lucide/vue'
 import { computed, nextTick, ref, watch } from 'vue'
 
 import type { TopicNode } from '@/domain/model/types'
+import { visibleTopicIds } from '@/domain/model/tree'
 import { useI18n } from '@/i18n'
 import { useDocumentStore } from '@/stores/document'
 
@@ -19,6 +20,8 @@ const hasChildren = computed(() => props.node.children.length > 0)
 const isCollapsed = computed(() => props.node.collapsed)
 const hasNotes = computed(() => Boolean(props.node.notes?.trim()))
 const hasLink = computed(() => Boolean(props.node.hyperlink?.trim()))
+const selected = computed(() => docStore.selectedNodeIds.includes(props.node.id))
+const primary = computed(() => docStore.selectedNodeId === props.node.id)
 const isEditing = computed(
   () => docStore.editingNodeId === props.node.id && docStore.editingSource === 'outline',
 )
@@ -50,8 +53,11 @@ function resizeEditor() {
   element.style.height = `${element.scrollHeight}px`
 }
 
-function select() {
-  docStore.select(props.node.id)
+function select(event: MouseEvent) {
+  const order = visibleTopicIds(docStore.doc.root)
+  if (event.shiftKey) docStore.selectRangeTo(props.node.id, order)
+  else if (event.ctrlKey || event.metaKey) docStore.toggleSelection(props.node.id)
+  else docStore.select(props.node.id)
 }
 
 function edit() {
@@ -95,13 +101,16 @@ function onEditorKeydown(event: KeyboardEvent) {
     <div
       class="flex cursor-default items-center gap-1 rounded-md py-1 pr-2 text-xs select-none"
       :class="[
-        docStore.selectedNodeId === node.id
-          ? 'bg-sky-100 text-sky-900 dark:bg-sky-500/25 dark:text-sky-50'
-          : 'hover:bg-accent',
+        primary
+          ? 'bg-sky-100 text-sky-900 dark:bg-sky-500/30 dark:text-sky-50'
+          : selected
+            ? 'bg-sky-50 text-sky-900 dark:bg-sky-500/15 dark:text-sky-50'
+            : 'hover:bg-accent',
         draggingId === node.id ? 'opacity-40' : '',
       ]"
       :style="{ paddingLeft: `${depth * 14 + 6}px` }"
       :data-outline-node="node.id"
+      :data-outline-primary="primary ? 'true' : undefined"
       @click="select"
       @dblclick="edit"
     >

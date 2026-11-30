@@ -13,11 +13,15 @@ enablePatches()
 
 import {
   insertChild,
+  insertNodesToTarget,
   insertSibling,
   moveNode,
-  removeNode,
+  moveNodes,
+  moveNodesToTarget,
+  removeNodes,
   renameNode,
   toggleCollapse,
+  type PlacementMode,
 } from '@/domain/commands/tree'
 import {
   cloneTopicForest,
@@ -30,14 +34,25 @@ import {
   createTopic,
   createWorkbookFromSheet,
 } from '@/domain/model/document'
-import { findAncestorIds, findNode, findParent, isDescendant } from '@/domain/model/tree'
+import {
+  findAncestorIds,
+  findNode,
+  findParent,
+  isDescendant,
+  topLevelSelection,
+  visibleTopicIds,
+} from '@/domain/model/tree'
 import type {
+  Boundary,
+  ImageRef,
   Marker,
   MarkerType,
   MindMapSheet,
   MindMapWorkbook,
   NodeStyle,
+  Relationship,
   Structure,
+  Summary,
   TopicNode,
 } from '@/domain/model/types'
 import { nodeHyperlink } from '@/domain/links'
@@ -65,6 +80,14 @@ interface SheetHistory {
   redo: HistoryEntry[]
 }
 
+interface SheetSelection {
+  ids: string[]
+  primaryId: string | null
+  anchorId: string | null
+}
+
+export type SelectionKind = 'topics' | 'relationship' | 'boundary' | 'summary'
+
 const HISTORY_LIMIT = 100
 
 function initialWorkbook(): MindMapWorkbook {
@@ -84,11 +107,19 @@ export const useDocumentStore = defineStore('document', {
       workbook,
       activeSheetId: workbook.activeSheetId,
       selectedNodeId: activeSheet.root.id as string | null,
+      selectedNodeIds: [activeSheet.root.id] as string[],
+      selectionAnchorId: activeSheet.root.id as string | null,
+      selectionKind: 'topics' as SelectionKind,
+      selectedEntityId: null as string | null,
       editingNodeId: null as string | null,
       editingSource: 'canvas' as 'canvas' | 'outline',
       selectionBySheet: {
-        [activeSheet.id]: activeSheet.root.id,
-      } as Record<string, string | null>,
+        [activeSheet.id]: {
+          ids: [activeSheet.root.id],
+          primaryId: activeSheet.root.id,
+          anchorId: activeSheet.root.id,
+        },
+      } as Record<string, SheetSelection>,
       historyBySheet: {} as Record<string, SheetHistory>,
       revision: 0,
     }
@@ -105,6 +136,29 @@ export const useDocumentStore = defineStore('document', {
     },
     selectedNode(): TopicNode | null {
       return this.selectedNodeId ? findNode(this.doc.root, this.selectedNodeId) : null
+    },
+    selectedNodes(): TopicNode[] {
+      return this.selectedNodeIds
+        .map((id) => findNode(this.doc.root, id))
+        .filter((node): node is TopicNode => Boolean(node))
+    },
+    selectedRelationship(): Relationship | null {
+      if (this.selectionKind !== 'relationship' || !this.selectedEntityId) return null
+      return this.doc.relationships.find((item) => item.id === this.selectedEntityId) ?? null
+    },
+    selectedBoundary(): Boundary | null {
+      if (this.selectionKind !== 'boundary' || !this.selectedEntityId) return null
+      return this.doc.boundaries.find((item) => item.id === this.selectedEntityId) ?? null
+    },
+    selectedSummary(): Summary | null {
+      if (this.selectionKind !== 'summary' || !this.selectedEntityId) return null
+      return this.doc.summaries.find((item) => item.id === this.selectedEntityId) ?? null
+    },
+    selectionCount(): number {
+      return this.selectedNodeIds.length
+    },
+    hasMultiSelection(): boolean {
+      return this.selectedNodeIds.length > 1
     },
     canUndo(state): boolean {
       return (state.historyBySheet[state.activeSheetId]?.undo.length ?? 0) > 0
@@ -214,11 +268,12 @@ export const useDocumentStore = defineStore('document', {
       const active = workbook.sheets.find((sheet) => sheet.id === workbook.activeSheetId)
       this.activeSheetId = active?.id ?? workbook.sheets[0].id
       this.workbook.activeSheetId = this.activeSheetId
-      this.selectedNodeId = this.doc.root.id
       this.editingNodeId = null
-      this.selectionBySheet = { [this.activeSheetId]: this.selectedNodeId }
+      this.selectionBySheet = {}
       this.historyBySheet = {}
       this.revision = 0
+      const rootId = this.doc.root.id
+      this.setSelection([rootId], rootId, rootId)
     },
     loadExampleIntoCurrentSheet() {
       const demo = createDemoSheet(useUiStore().locale)
@@ -227,28 +282,159 @@ export const useDocumentStore = defineStore('document', {
       })
       if (!changed) return
 
-      this.selectedNodeId = this.doc.root.id
-      this.selectionBySheet[this.activeSheetId] = this.selectedNodeId
       this.editingNodeId = null
+      this.setSelection([this.doc.root.id], this.doc.root.id, this.doc.root.id)
     },
     afterHistoryStep() {
       this.editingNodeId = null
-      if (this.selectedNodeId && !findNode(this.doc.root, this.selectedNodeId)) {
-        this.selectedNodeId = this.doc.root.id
-      }
+      this.pruneSelection()
     },
-    select(id: string | null) {
-      this.selectedNodeId = id
-      if (this.editingNodeId && this.editingNodeId !== id) {
+    setSelection(ids: string[], primaryId?: string | null, anchorId?: string | null) {
+      const seen = new Set<string>()
+      const valid: string[] = []
+
+      for (const id of ids) {
+        if (seen.has(id) || !findNode(this.doc.root, id)) continue
+        seen.add(id)
+        valid.push(id)
+      }
+
+      const primary =
+        primaryId && valid.includes(primaryId) ? primaryId : (valid[0] ?? null)
+      const anchor = anchorId && valid.includes(anchorId) ? anchorId : primary
+
+      this.selectedNodeIds = valid
+      this.selectedNodeId = primary
+      this.selectionAnchorId = anchor
+      this.selectionKind = 'topics'
+      this.selectedEntityId = null
+      this.selectionBySheet[this.activeSheetId] = {
+        ids: valid,
+        primaryId: primary,
+        anchorId: anchor,
+      }
+
+      if (this.editingNodeId && this.editingNodeId !== primary) {
         this.editingNodeId = null
       }
     },
-    clearSelection() {
+    selectEntity(kind: Exclude<SelectionKind, 'topics'>, id: string) {
+      const exists =
+        kind === 'relationship'
+          ? this.doc.relationships.some((item) => item.id === id)
+          : kind === 'boundary'
+            ? this.doc.boundaries.some((item) => item.id === id)
+            : this.doc.summaries.some((item) => item.id === id)
+      if (!exists) return
+
+      this.selectedNodeIds = []
       this.selectedNodeId = null
+      this.selectionAnchorId = null
+      this.selectionKind = kind
+      this.selectedEntityId = id
+      this.editingNodeId = null
+      this.selectionBySheet[this.activeSheetId] = {
+        ids: [],
+        primaryId: null,
+        anchorId: null,
+      }
+    },
+    select(id: string | null) {
+      if (!id) {
+        this.clearSelection()
+        return
+      }
+      this.setSelection([id], id, id)
+    },
+    selectMany(ids: string[], primaryId?: string | null) {
+      this.setSelection(ids, primaryId, primaryId)
+    },
+    toggleSelection(id: string) {
+      if (!findNode(this.doc.root, id)) return
+
+      if (this.selectedNodeIds.includes(id)) {
+        const next = this.selectedNodeIds.filter((selected) => selected !== id)
+        if (next.length === 0) {
+          this.clearSelection()
+          return
+        }
+
+        const primary =
+          this.selectedNodeId === id ? next[next.length - 1] : this.selectedNodeId
+        this.setSelection(next, primary, id)
+        return
+      }
+
+      this.setSelection([...this.selectedNodeIds, id], id, id)
+    },
+    selectRangeTo(id: string, order?: string[]) {
+      const ordered = order ?? visibleTopicIds(this.doc.root)
+      const anchor = this.selectionAnchorId ?? this.selectedNodeId ?? id
+      const start = ordered.indexOf(anchor)
+      const end = ordered.indexOf(id)
+
+      if (start < 0 || end < 0) {
+        this.select(id)
+        return
+      }
+
+      const [from, to] = start <= end ? [start, end] : [end, start]
+      this.setSelection(ordered.slice(from, to + 1), id, anchor)
+    },
+    selectAll(order?: string[]) {
+      const ids = order ?? visibleTopicIds(this.doc.root)
+      if (ids.length === 0) return
+      this.setSelection(ids, this.selectedNodeId ?? ids[0], this.selectionAnchorId ?? ids[0])
+    },
+    pruneSelection() {
+      const entityStillExists =
+        this.selectionKind === 'topics' ||
+        (this.selectionKind === 'relationship' &&
+          this.doc.relationships.some((item) => item.id === this.selectedEntityId)) ||
+        (this.selectionKind === 'boundary' &&
+          this.doc.boundaries.some((item) => item.id === this.selectedEntityId)) ||
+        (this.selectionKind === 'summary' &&
+          this.doc.summaries.some((item) => item.id === this.selectedEntityId))
+
+      if (!entityStillExists) {
+        this.selectionKind = 'topics'
+        this.selectedEntityId = null
+      }
+
+      if (this.selectionKind !== 'topics') return
+
+      const valid = this.selectedNodeIds.filter((id) => findNode(this.doc.root, id))
+      if (valid.length === 0) {
+        const rootId = this.doc.root.id
+        this.setSelection([rootId], rootId, rootId)
+        return
+      }
+
+      const primary =
+        this.selectedNodeId && valid.includes(this.selectedNodeId)
+          ? this.selectedNodeId
+          : valid[0]
+      const anchor =
+        this.selectionAnchorId && valid.includes(this.selectionAnchorId)
+          ? this.selectionAnchorId
+          : primary
+      this.setSelection(valid, primary, anchor)
+    },
+    clearSelection() {
+      this.selectedNodeIds = []
+      this.selectedNodeId = null
+      this.selectionAnchorId = null
+      this.selectionKind = 'topics'
+      this.selectedEntityId = null
+      this.selectionBySheet[this.activeSheetId] = {
+        ids: [],
+        primaryId: null,
+        anchorId: null,
+      }
       this.editingNodeId = null
     },
     startEditing(id: string, source: 'canvas' | 'outline' = 'canvas') {
-      this.selectedNodeId = id
+      this.setSelection([id], id, id)
       this.editingNodeId = id
       this.editingSource = source
     },
@@ -266,7 +452,7 @@ export const useDocumentStore = defineStore('document', {
       })
 
       if (inserted) {
-        this.selectedNodeId = node.id
+        this.setSelection([node.id], node.id, node.id)
         this.editingNodeId = node.id
         this.editingSource = source
       }
@@ -287,7 +473,7 @@ export const useDocumentStore = defineStore('document', {
       })
 
       if (inserted) {
-        this.selectedNodeId = node.id
+        this.setSelection([node.id], node.id, node.id)
         this.editingNodeId = node.id
         this.editingSource = source
       }
@@ -295,14 +481,53 @@ export const useDocumentStore = defineStore('document', {
     remove(nodeId?: string) {
       const targetId = nodeId ?? this.selectedNodeId
       if (!targetId) return
+      this.removeSelected([targetId])
+    },
+    removeSelected(nodeIds?: string[]) {
+      if (this.selectionKind !== 'topics') {
+        const kind = this.selectionKind
+        const id = this.selectedEntityId
+        if (id) this.removeEntity(kind, id)
+        return
+      }
+
+      const ids = nodeIds ?? this.selectedNodeIds
+      if (ids.length === 0) return
+
+      const removedIds = new Set<string>()
+      const collect = (node: TopicNode) => {
+        removedIds.add(node.id)
+        for (const child of node.children) collect(child)
+      }
+      for (const id of ids) {
+        const node = findNode(this.doc.root, id)
+        if (node) collect(node)
+      }
 
       let parentId: string | null = null
       this.mutate((draft) => {
-        parentId = removeNode(draft, targetId)
+        parentId = removeNodes(draft, ids)
+        draft.relationships = draft.relationships.filter(
+          (relationship) =>
+            !removedIds.has(relationship.fromId) && !removedIds.has(relationship.toId),
+        )
+        draft.boundaries = draft.boundaries
+          .map((boundary) => ({
+            ...boundary,
+            nodeIds: boundary.nodeIds.filter((id) => !removedIds.has(id)),
+          }))
+          .filter((boundary) => boundary.nodeIds.length > 0)
+        draft.summaries = draft.summaries
+          .map((summary) => ({
+            ...summary,
+            nodeIds: summary.nodeIds.filter((id) => !removedIds.has(id)),
+          }))
+          .filter((summary) => summary.nodeIds.length > 0)
       })
 
-      if (parentId) this.selectedNodeId = parentId
-      if (this.editingNodeId === targetId) this.editingNodeId = null
+      this.editingNodeId = null
+      if (parentId) this.setSelection([parentId], parentId, parentId)
+      else this.pruneSelection()
     },
     pasteTopicForest(nodes: TopicNode[], targetId?: string): boolean {
       if (nodes.length === 0) return false
@@ -317,21 +542,54 @@ export const useDocumentStore = defineStore('document', {
 
       if (inserted === 0) return false
 
-      this.selectedNodeId = nodes[0].id
+      this.setSelection(
+        nodes.map((node) => node.id),
+        nodes[0].id,
+        nodes[0].id,
+      )
       this.editingNodeId = null
       return true
     },
     duplicateNode(nodeId?: string): boolean {
       const targetId = nodeId ?? this.selectedNodeId
-      if (!targetId || targetId === this.doc.root.id) return false
+      if (!targetId) return false
+      return this.duplicateNodes([targetId])
+    },
+    duplicateNodes(nodeIds?: string[]): boolean {
+      const ids = (nodeIds ?? this.selectedNodeIds).filter((id) => id !== this.doc.root.id)
+      const topLevel = topLevelSelection(this.doc.root, ids)
+      if (topLevel.length === 0) return false
 
-      const parent = findParent(this.doc.root, targetId)
-      if (!parent) return false
+      const order = visibleTopicIds(this.doc.root)
+      const sorted = topLevel
+        .slice()
+        .sort((a, b) => order.indexOf(a) - order.indexOf(b))
+      const clones: TopicNode[] = []
 
-      const index = parent.children.findIndex((child) => child.id === targetId)
-      if (index < 0) return false
+      this.mutate((draft) => {
+        for (const id of sorted.slice().reverse()) {
+          const node = findNode(draft.root, id)
+          if (!node) continue
+          const parent = findParent(draft.root, id)
+          if (!parent) continue
+          const index = parent.children.findIndex((child) => child.id === id)
+          if (index < 0) continue
 
-      return this.duplicateInto(targetId, parent.id, index + 1)
+          const clone = cloneTopicForest([node])[0]
+          parent.children.splice(index + 1, 0, clone)
+          clones.unshift(clone)
+        }
+      })
+
+      if (clones.length === 0) return false
+
+      this.setSelection(
+        clones.map((clone) => clone.id),
+        clones[0].id,
+        clones[0].id,
+      )
+      this.editingNodeId = null
+      return true
     },
     duplicateInto(nodeId: string, parentId: string, index: number): boolean {
       if (nodeId === this.doc.root.id) return false
@@ -348,7 +606,81 @@ export const useDocumentStore = defineStore('document', {
 
       if (inserted === 0) return false
 
-      this.selectedNodeId = clone.id
+      this.setSelection([clone.id], clone.id, clone.id)
+      this.editingNodeId = null
+      return true
+    },
+    duplicateManyInto(nodeIds: string[], parentId: string, index: number): boolean {
+      const ids = nodeIds.filter((id) => id !== this.doc.root.id)
+      const topLevel = topLevelSelection(this.doc.root, ids)
+      if (topLevel.length === 0) return false
+
+      if (
+        topLevel.some(
+          (id) => id === parentId || isDescendant(this.doc.root, id, parentId),
+        )
+      ) {
+        return false
+      }
+
+      const order = visibleTopicIds(this.doc.root)
+      const sorted = topLevel
+        .slice()
+        .sort((a, b) => order.indexOf(a) - order.indexOf(b))
+      const clones = sorted
+        .map((id) => findNode(this.doc.root, id))
+        .filter((node): node is TopicNode => Boolean(node))
+        .map((node) => cloneTopicForest([node])[0])
+
+      if (clones.length === 0) return false
+
+      let inserted = 0
+      this.mutate((draft) => {
+        inserted = insertTopicForest(draft, parentId, index, clones)
+      })
+
+      if (inserted === 0) return false
+
+      this.setSelection(
+        clones.map((clone) => clone.id),
+        clones[0].id,
+        clones[0].id,
+      )
+      this.editingNodeId = null
+      return true
+    },
+    duplicateManyToTarget(
+      nodeIds: string[],
+      targetId: string,
+      mode: PlacementMode,
+    ): boolean {
+      const ids = nodeIds.filter((id) => id !== this.doc.root.id)
+      const topLevel = topLevelSelection(this.doc.root, ids)
+      if (topLevel.length === 0) return false
+
+      const order = visibleTopicIds(this.doc.root)
+      const sorted = topLevel
+        .slice()
+        .sort((a, b) => order.indexOf(a) - order.indexOf(b))
+      const clones = sorted
+        .map((id) => findNode(this.doc.root, id))
+        .filter((node): node is TopicNode => Boolean(node))
+        .map((node) => cloneTopicForest([node])[0])
+
+      if (clones.length === 0) return false
+
+      let inserted = false
+      this.mutate((draft) => {
+        inserted = insertNodesToTarget(draft, clones, targetId, mode)
+      })
+
+      if (!inserted) return false
+
+      this.setSelection(
+        clones.map((clone) => clone.id),
+        clones[0].id,
+        clones[0].id,
+      )
       this.editingNodeId = null
       return true
     },
@@ -397,6 +729,15 @@ export const useDocumentStore = defineStore('document', {
     setNodeHyperlink(nodeId: string, targetNodeId: string) {
       this.setHyperlink(nodeId, nodeHyperlink(this.doc.id, targetNodeId))
     },
+    setNodeImage(nodeId: string, image: ImageRef | null) {
+      this.mutate((draft) => {
+        const node = findNode(draft.root, nodeId)
+        if (!node) return
+
+        if (image) node.image = image
+        else delete node.image
+      })
+    },
     replaceTitles(updates: Array<{ nodeId: string; title: string }>): boolean {
       if (updates.length === 0) return false
 
@@ -424,19 +765,58 @@ export const useDocumentStore = defineStore('document', {
       })
 
       const node = findNode(this.doc.root, nodeId)
-      if (
-        node?.collapsed &&
-        this.selectedNodeId &&
-        isDescendant(this.doc.root, nodeId, this.selectedNodeId)
-      ) {
-        this.selectedNodeId = nodeId
-        this.editingNodeId = null
+      if (node?.collapsed) {
+        const hidden = this.selectedNodeIds.filter(
+          (id) => id !== nodeId && isDescendant(this.doc.root, nodeId, id),
+        )
+        if (hidden.length > 0) this.setSelection([nodeId], nodeId, nodeId)
       }
     },
-    move(nodeId: string, newParentId: string, index: number) {
+    setCollapsedAll(collapsed: boolean) {
       this.mutate((draft) => {
-        moveNode(draft, nodeId, newParentId, index)
+        const walk = (node: TopicNode) => {
+          node.collapsed = collapsed && node.children.length > 0
+          for (const child of node.children) walk(child)
+        }
+        walk(draft.root)
       })
+    },
+    collapseToDepth(depth: number) {
+      const limit = Math.max(0, Math.floor(depth))
+      this.mutate((draft) => {
+        const walk = (node: TopicNode, level: number) => {
+          node.collapsed = level >= limit && node.children.length > 0
+          for (const child of node.children) walk(child, level + 1)
+        }
+        walk(draft.root, 0)
+      })
+    },
+    move(nodeId: string, newParentId: string, index: number): boolean {
+      let moved = false
+      this.mutate((draft) => {
+        moved = moveNode(draft, nodeId, newParentId, index)
+      })
+
+      if (moved) this.pruneSelection()
+      return moved
+    },
+    moveMany(nodeIds: string[], newParentId: string, index: number): boolean {
+      let moved = false
+      this.mutate((draft) => {
+        moved = moveNodes(draft, nodeIds, newParentId, index)
+      })
+
+      if (moved) this.pruneSelection()
+      return moved
+    },
+    moveManyToTarget(nodeIds: string[], targetId: string, mode: PlacementMode): boolean {
+      let moved = false
+      this.mutate((draft) => {
+        moved = moveNodesToTarget(draft, nodeIds, targetId, mode)
+      })
+
+      if (moved) this.pruneSelection()
+      return moved
     },
     setStructure(structure: Structure) {
       if (this.doc.structure === structure) return
@@ -453,50 +833,221 @@ export const useDocumentStore = defineStore('document', {
       })
     },
     updateNodeStyle(nodeId: string, patch: Partial<NodeStyle>) {
+      this.updateNodeStyleMany([nodeId], patch)
+    },
+    updateNodeStyleMany(nodeIds: string[], patch: Partial<NodeStyle>) {
+      if (nodeIds.length === 0) return
       this.mutate((draft) => {
-        const node = findNode(draft.root, nodeId)
-        if (!node) return
+        for (const nodeId of nodeIds) {
+          const node = findNode(draft.root, nodeId)
+          if (!node) continue
 
-        const next = { ...(node.style ?? {}), ...patch } as NodeStyle
-        for (const key of Object.keys(patch) as Array<keyof NodeStyle>) {
-          if (patch[key] === undefined) delete next[key]
+          const next = { ...(node.style ?? {}), ...patch } as NodeStyle
+          for (const key of Object.keys(patch) as Array<keyof NodeStyle>) {
+            if (patch[key] === undefined) delete next[key]
+          }
+
+          if (Object.keys(next).length > 0) node.style = next
+          else delete node.style
         }
-
-        if (Object.keys(next).length > 0) node.style = next
-        else delete node.style
       })
     },
     resetNodeStyle(nodeId: string) {
+      this.resetNodeStyleMany([nodeId])
+    },
+    resetNodeStyleMany(nodeIds: string[]) {
+      if (nodeIds.length === 0) return
       this.mutate((draft) => {
-        const node = findNode(draft.root, nodeId)
-        if (node) delete node.style
+        for (const nodeId of nodeIds) {
+          const node = findNode(draft.root, nodeId)
+          if (node?.style) delete node.style
+        }
       })
     },
     toggleMarker(nodeId: string, marker: Marker) {
+      this.toggleMarkerMany([nodeId], marker)
+    },
+    toggleMarkerMany(nodeIds: string[], marker: Marker) {
+      if (nodeIds.length === 0) return
       this.mutate((draft) => {
-        const node = findNode(draft.root, nodeId)
-        if (!node) return
+        for (const nodeId of nodeIds) {
+          const node = findNode(draft.root, nodeId)
+          if (!node) continue
 
-        const next = toggleMarkerInList(node.markers ?? [], marker)
-        if (next.length > 0) node.markers = next
-        else delete node.markers
+          const next = toggleMarkerInList(node.markers ?? [], marker)
+          if (next.length > 0) node.markers = next
+          else delete node.markers
+        }
       })
     },
     removeMarker(nodeId: string, type: MarkerType) {
+      this.removeMarkerMany([nodeId], type)
+    },
+    removeMarkerMany(nodeIds: string[], type: MarkerType) {
+      if (nodeIds.length === 0) return
       this.mutate((draft) => {
-        const node = findNode(draft.root, nodeId)
-        if (!node) return
+        for (const nodeId of nodeIds) {
+          const node = findNode(draft.root, nodeId)
+          if (!node) continue
 
-        const next = (node.markers ?? []).filter((marker) => marker.type !== type)
-        if (next.length > 0) node.markers = next
-        else delete node.markers
+          const next = (node.markers ?? []).filter((marker) => marker.type !== type)
+          if (next.length > 0) node.markers = next
+          else delete node.markers
+        }
       })
     },
     clearMarkers(nodeId: string) {
+      this.clearMarkersMany([nodeId])
+    },
+    clearMarkersMany(nodeIds: string[]) {
+      if (nodeIds.length === 0) return
       this.mutate((draft) => {
-        const node = findNode(draft.root, nodeId)
-        if (node?.markers?.length) delete node.markers
+        for (const nodeId of nodeIds) {
+          const node = findNode(draft.root, nodeId)
+          if (node?.markers?.length) delete node.markers
+        }
       })
+    },
+    addRelationship(fromId: string, toId: string, label?: string): string | null {
+      if (fromId === toId) return null
+      if (!findNode(this.doc.root, fromId) || !findNode(this.doc.root, toId)) return null
+
+      const existing = this.doc.relationships.find(
+        (relationship) =>
+          (relationship.fromId === fromId && relationship.toId === toId) ||
+          (relationship.fromId === toId && relationship.toId === fromId),
+      )
+      if (existing) {
+        this.selectEntity('relationship', existing.id)
+        return existing.id
+      }
+
+      const relationship: Relationship = {
+        id: createId('relationship'),
+        fromId,
+        toId,
+        ...(label?.trim() ? { label: label.trim() } : {}),
+      }
+      this.mutate((draft) => {
+        draft.relationships.push(relationship)
+      })
+      this.selectEntity('relationship', relationship.id)
+      return relationship.id
+    },
+    updateRelationship(
+      id: string,
+      patch: { label?: string; style?: Partial<NonNullable<Relationship['style']>> },
+    ) {
+      this.mutate((draft) => {
+        const relationship = draft.relationships.find((item) => item.id === id)
+        if (!relationship) return
+
+        if ('label' in patch) {
+          const label = patch.label?.trim()
+          if (label) relationship.label = label
+          else delete relationship.label
+        }
+
+        if (patch.style) {
+          const next = { ...(relationship.style ?? {}), ...patch.style }
+          for (const key of Object.keys(patch.style) as Array<
+            keyof NonNullable<Relationship['style']>
+          >) {
+            if (patch.style[key] === undefined) delete next[key]
+          }
+          if (Object.keys(next).length > 0) relationship.style = next
+          else delete relationship.style
+        }
+      })
+    },
+    removeRelationship(id: string) {
+      this.removeEntity('relationship', id)
+    },
+    addBoundary(nodeIds: string[], label?: string): string | null {
+      const ids = Array.from(new Set(nodeIds)).filter((id) => findNode(this.doc.root, id))
+      if (ids.length === 0) return null
+
+      const boundary: Boundary = {
+        id: createId('boundary'),
+        nodeIds: ids,
+        ...(label?.trim() ? { label: label.trim() } : {}),
+      }
+      this.mutate((draft) => {
+        draft.boundaries.push(boundary)
+      })
+      this.selectEntity('boundary', boundary.id)
+      return boundary.id
+    },
+    updateBoundary(id: string, patch: { label?: string; color?: string }) {
+      this.mutate((draft) => {
+        const boundary = draft.boundaries.find((item) => item.id === id)
+        if (!boundary) return
+
+        if ('label' in patch) {
+          const label = patch.label?.trim()
+          if (label) boundary.label = label
+          else delete boundary.label
+        }
+        if ('color' in patch) {
+          const color = patch.color?.trim()
+          if (color) boundary.color = color
+          else delete boundary.color
+        }
+      })
+    },
+    removeBoundary(id: string) {
+      this.removeEntity('boundary', id)
+    },
+    addSummary(nodeIds: string[], title?: string): string | null {
+      const ids = Array.from(new Set(nodeIds)).filter((id) => findNode(this.doc.root, id))
+      if (ids.length === 0) return null
+
+      const summary: Summary = {
+        id: createId('summary'),
+        nodeIds: ids,
+        title: title?.trim() || translate(useUiStore().locale, 'summary.default'),
+      }
+      this.mutate((draft) => {
+        draft.summaries.push(summary)
+      })
+      this.selectEntity('summary', summary.id)
+      return summary.id
+    },
+    updateSummary(id: string, patch: { title?: string; color?: string }) {
+      this.mutate((draft) => {
+        const summary = draft.summaries.find((item) => item.id === id)
+        if (!summary) return
+
+        if ('title' in patch) {
+          summary.title =
+            patch.title?.trim() || translate(useUiStore().locale, 'summary.default')
+        }
+        if ('color' in patch) {
+          const color = patch.color?.trim()
+          if (color) summary.color = color
+          else delete summary.color
+        }
+      })
+    },
+    removeSummary(id: string) {
+      this.removeEntity('summary', id)
+    },
+    removeEntity(kind: Exclude<SelectionKind, 'topics'>, id: string) {
+      this.mutate((draft) => {
+        if (kind === 'relationship') {
+          draft.relationships = draft.relationships.filter((item) => item.id !== id)
+        } else if (kind === 'boundary') {
+          draft.boundaries = draft.boundaries.filter((item) => item.id !== id)
+        } else {
+          draft.summaries = draft.summaries.filter((item) => item.id !== id)
+        }
+      })
+
+      if (this.selectedEntityId === id) {
+        this.selectionKind = 'topics'
+        this.selectedEntityId = null
+        this.pruneSelection()
+      }
     },
     defaultSheetTitle(index: number): string {
       return translate(useUiStore().locale, 'sheet.defaultName', { index })
@@ -529,13 +1080,28 @@ export const useDocumentStore = defineStore('document', {
       const target = this.findSheet(id)
       if (!target) return
 
-      this.selectionBySheet[this.activeSheetId] = this.selectedNodeId
+      this.selectionBySheet[this.activeSheetId] = {
+        ids: [...this.selectedNodeIds],
+        primaryId: this.selectedNodeId,
+        anchorId: this.selectionAnchorId,
+      }
       this.activeSheetId = id
       this.workbook.activeSheetId = id
+
       const remembered = this.selectionBySheet[id]
-      this.selectedNodeId =
-        remembered && findNode(target.root, remembered) ? remembered : target.root.id
+      const ids = remembered?.ids.filter((nodeId) => findNode(target.root, nodeId)) ?? []
+      const rootId = target.root.id
+      const primary =
+        remembered?.primaryId && findNode(target.root, remembered.primaryId)
+          ? remembered.primaryId
+          : rootId
+      const anchor =
+        remembered?.anchorId && findNode(target.root, remembered.anchorId)
+          ? remembered.anchorId
+          : primary
+
       this.editingNodeId = null
+      this.setSelection(ids.length > 0 ? ids : [rootId], primary, anchor)
     },
     renameSheet(id: string, title: string) {
       const sheet = this.findSheet(id)
@@ -579,9 +1145,18 @@ export const useDocumentStore = defineStore('document', {
         this.activeSheetId = next.id
         this.workbook.activeSheetId = next.id
         const remembered = this.selectionBySheet[next.id]
-        this.selectedNodeId =
-          remembered && findNode(next.root, remembered) ? remembered : next.root.id
+        const ids = remembered?.ids.filter((nodeId) => findNode(next.root, nodeId)) ?? []
+        const rootId = next.root.id
+        const primary =
+          remembered?.primaryId && findNode(next.root, remembered.primaryId)
+            ? remembered.primaryId
+            : rootId
+        const anchor =
+          remembered?.anchorId && findNode(next.root, remembered.anchorId)
+            ? remembered.anchorId
+            : primary
         this.editingNodeId = null
+        this.setSelection(ids.length > 0 ? ids : [rootId], primary, anchor)
       }
 
       this.workbook.updatedAt = new Date().toISOString()

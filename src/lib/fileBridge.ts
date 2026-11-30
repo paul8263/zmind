@@ -34,28 +34,40 @@ export async function saveFileDialog(
   return selected ?? null
 }
 
-export function readDocumentFile(path: string): Promise<string> {
-  return invoke<string>('read_document', { path })
+export function readDocumentFile(path: string): Promise<ArrayBuffer> {
+  return invoke<ArrayBuffer>('read_document', { path })
 }
 
-export function writeDocumentFile(path: string, contents: string): Promise<void> {
-  return invoke<void>('write_document', { path, contents })
+export function writeDocumentFile(path: string, contents: Uint8Array): Promise<void> {
+  return invoke<void>('write_document', contents, {
+    headers: { 'x-zmind-path': encodeURIComponent(path) },
+  })
 }
 
 export function readImportFile(path: string): Promise<string> {
   return invoke<string>('read_import_file', { path })
 }
 
+export function readBinaryFile(path: string): Promise<ArrayBuffer> {
+  return invoke<ArrayBuffer>('read_binary_file', { path })
+}
+
 export function writeExportFile(path: string, contents: number[]): Promise<void> {
   return invoke<void>('write_export', { path, contents })
 }
 
-export function readRecovery(): Promise<string | null> {
-  return invoke<string | null>('read_recovery')
+export async function readRecovery(): Promise<ArrayBuffer | string | null> {
+  const path = await invoke<string>('recovery_path')
+  try {
+    return await readDocumentFile(path)
+  } catch {
+    return invoke<string | null>('read_recovery')
+  }
 }
 
-export function writeRecovery(contents: string): Promise<void> {
-  return invoke<void>('write_recovery', { contents })
+export async function writeRecovery(contents: Uint8Array): Promise<void> {
+  const path = await invoke<string>('recovery_path')
+  return writeDocumentFile(path, contents)
 }
 
 export function clearRecovery(): Promise<void> {
@@ -68,4 +80,8 @@ export function takePendingOpenFile(): Promise<string | null> {
 
 export function setMenuLocale(locale: 'zh' | 'en'): Promise<void> {
   return invoke<void>('set_menu_locale', { locale })
+}
+
+export function setRecentFiles(paths: string[]): Promise<void> {
+  return invoke<void>('set_recent_files', { paths })
 }

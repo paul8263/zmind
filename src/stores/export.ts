@@ -17,6 +17,7 @@ import {
   writeExportFile,
 } from '@/lib/fileBridge'
 
+import { useAssetStore } from './assets'
 import { useDocumentStore } from './document'
 import { useFileStore } from './file'
 import { useThemeStore } from './theme'
@@ -69,6 +70,7 @@ export const useExportStore = defineStore('export', {
       const themeStore = useThemeStore()
       return renderDocumentSvg(docStore.doc, themeStore.byId(docStore.doc.themeId), {
         untitledTitle: translate(useUiStore().locale, 'topic.untitled'),
+        resolveImage: (src) => useAssetStore().dataUrl(src),
       })
     },
     async choosePath(

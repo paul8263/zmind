@@ -65,4 +65,17 @@ describe('node measurement', () => {
     expect(both.width - base.width).toBe(INDICATOR_SIZE * 2 + INDICATOR_GAP * 2)
     expect(both.indicators).toEqual({ notes: true, link: true })
   })
+
+  it('scales images and adds their height above the text', () => {
+    const base = measureNodeSize('Tab 创建子主题', 2)
+    const measured = measureNodeSize('Tab 创建子主题', 2, undefined, undefined, undefined, {
+      src: 'asset:image.png',
+      width: 440,
+      height: 320,
+    })
+
+    expect(measured.imageLayout).toEqual({ width: 220, height: 160 })
+    expect(measured.height).toBeGreaterThan(base.height)
+    expect(measured.width).toBeGreaterThanOrEqual(measured.imageLayout?.width ?? 0)
+  })
 })

@@ -8,6 +8,7 @@ import { markerKey } from '@/domain/markers/catalog'
 import type { TextRange } from '@/domain/search/search'
 import type { MindMapTheme } from '@/domain/theme'
 import { useI18n } from '@/i18n'
+import { useAssetStore } from '@/stores/assets'
 
 import MarkerIcon from '../markers/MarkerIcon.vue'
 import NodeEditor from './NodeEditor.vue'
@@ -17,6 +18,7 @@ const props = withDefaults(
   defineProps<{
     node: LayoutNode
     selected: boolean
+    primary?: boolean
     editing: boolean
     dragging?: boolean
     theme: MindMapTheme
@@ -24,13 +26,14 @@ const props = withDefaults(
     titleRanges?: TextRange[]
   }>(),
   {
+    primary: false,
     searchState: 'none',
     titleRanges: () => [],
   },
 )
 
 const emit = defineEmits<{
-  select: [id: string]
+  select: [id: string, event: PointerEvent]
   edit: [id: string]
   toggle: [id: string]
   dragstart: [id: string, event: PointerEvent]
@@ -42,11 +45,15 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const assets = useAssetStore()
 
 const hasChildren = computed(() => props.node.node.children.length > 0)
 const isCollapsed = computed(() => props.node.node.collapsed)
 const markerItems = computed(() => props.node.markerLayout?.rows.flat() ?? [])
 const hasMarkers = computed(() => markerItems.value.length > 0)
+const imageLayout = computed(() => props.node.imageLayout)
+const imageSrc = computed(() => assets.resolve(props.node.node.image?.src))
+const hasImage = computed(() => Boolean(imageLayout.value && imageSrc.value))
 const indicators = computed(() => props.node.indicators)
 const hasIndicators = computed(() => indicators.value.notes || indicators.value.link)
 
@@ -101,6 +108,7 @@ const nodeStyle = computed<CSSProperties>(() => {
 
   if (props.selected) {
     shadows.push(`0 0 0 2px ${props.theme.canvasBg}`, '0 0 0 4px #38bdf8')
+    if (props.primary) shadows.push('0 0 0 6px #0284c7')
   } else if (hasBorder) {
     shadows.push('0 1px 2px rgba(15, 23, 42, 0.08)')
   }
@@ -155,14 +163,7 @@ function handleCancel() {
 function handlePointerDown(event: PointerEvent) {
   if (props.editing || event.button !== 0) return
 
-  emit('select', props.node.id)
-
-  if ((event.ctrlKey || event.metaKey) && props.node.node.hyperlink) {
-    event.preventDefault()
-    emit('openLink', props.node.id)
-    return
-  }
-
+  emit('select', props.node.id, event)
   emit('dragstart', props.node.id, event)
 }
 
@@ -184,15 +185,31 @@ function handleContextMenu(event: MouseEvent) {
 <template>
   <div
     class="absolute flex cursor-grab items-center transition-shadow select-none active:cursor-grabbing motion-safe:transition-[left,top,box-shadow] motion-safe:duration-150 motion-safe:ease-out"
-    :class="{ 'opacity-30': dragging }"
+    :class="{ 'opacity-30': dragging, 'flex-wrap content-center': hasImage }"
     :style="nodeStyle"
     :data-node-id="node.id"
     :data-depth="node.depth"
+    :data-selected="selected ? 'true' : undefined"
+    :data-primary="primary ? 'true' : undefined"
     :data-search-state="searchState === 'none' ? undefined : searchState"
     @pointerdown.stop="handlePointerDown"
     @dblclick.stop="emit('edit', node.id)"
     @contextmenu.stop="handleContextMenu"
   >
+    <div
+      v-if="hasImage && imageLayout"
+      class="flex w-full justify-center"
+      data-node-image
+    >
+      <img
+        :src="imageSrc"
+        class="object-contain"
+        :style="{ maxWidth: `${imageLayout.width}px`, height: `${imageLayout.height}px` }"
+        alt=""
+        draggable="false"
+      />
+    </div>
+
     <div
       v-if="hasMarkers"
       class="mr-1.5 flex shrink-0 items-center gap-1 self-start"

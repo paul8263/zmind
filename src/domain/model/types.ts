@@ -1,4 +1,12 @@
-export type Structure = 'logic-right' | 'logic-left' | 'logic-both' | 'org-down' | 'mind-map'
+export type Structure =
+  | 'logic-right'
+  | 'logic-left'
+  | 'logic-both'
+  | 'org-down'
+  | 'mind-map'
+  | 'fishbone'
+  | 'timeline'
+  | 'bracket'
 
 export type LineStyle = 'solid' | 'dashed' | 'dotted'
 
@@ -75,20 +83,22 @@ export interface Relationship {
     color?: string
     width?: number
     dashed?: boolean
+    arrow?: 'target' | 'both' | 'none'
   }
 }
 
 export interface Boundary {
   id: string
-  nodeId: string
+  nodeIds: string[]
   label?: string
   color?: string
 }
 
 export interface Summary {
   id: string
-  nodeId: string
+  nodeIds: string[]
   title: string
+  color?: string
 }
 
 export interface MindMapSheet {
@@ -105,7 +115,7 @@ export interface MindMapSheet {
 }
 
 export interface MindMapWorkbook {
-  schemaVersion: 2
+  schemaVersion: 3
   id: string
   title: string
   sheets: MindMapSheet[]

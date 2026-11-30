@@ -30,6 +30,8 @@ import SheetBar from '@/components/sheets/SheetBar.vue'
 import AppErrorOverlay from '@/components/system/AppErrorOverlay.vue'
 import { Button } from '@/components/ui/button'
 import { useNodeClipboard } from '@/composables/useNodeClipboard'
+import { useImageDrop } from '@/composables/useImageDrop'
+import { useWindowState } from '@/composables/useWindowState'
 import type { Structure } from '@/domain/model/types'
 import { useI18n } from '@/i18n'
 import { readClipboardText } from '@/lib/clipboard'
@@ -47,6 +49,8 @@ const fileStore = useFileStore()
 const uiStore = useUiStore()
 const clipboard = useNodeClipboard()
 const searchStore = useSearchStore()
+const windowState = useWindowState()
+const imageDrop = useImageDrop()
 const { t } = useI18n()
 
 const recentOpen = ref(false)
@@ -56,6 +60,10 @@ const structures = computed<{ value: Structure; label: string }[]>(() => [
   { value: 'logic-left', label: t('structure.logicLeft') },
   { value: 'logic-both', label: t('structure.logicBoth') },
   { value: 'org-down', label: t('structure.orgDown') },
+  { value: 'mind-map', label: t('structure.mindMap') },
+  { value: 'fishbone', label: t('structure.fishbone') },
+  { value: 'timeline', label: t('structure.timeline') },
+  { value: 'bracket', label: t('structure.bracket') },
 ])
 
 let unlistenMenu: UnlistenFn | undefined
@@ -175,6 +183,9 @@ async function handleMenuAction(action: string) {
       break
     case 'save-as':
       void fileStore.saveAs()
+      break
+    case 'clear-recent':
+      fileStore.clearRecent()
       break
     case 'exit':
       fileStore.requestExit()
@@ -313,6 +324,8 @@ function clearRecent() {
 
 onMounted(async () => {
   window.addEventListener('keydown', onWindowKeyDown)
+  void windowState.start()
+  void imageDrop.start()
 
   if (isDesktop()) {
     unlistenMenu = await listen<string>('menu-action', (event) =>
@@ -336,6 +349,8 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onWindowKeyDown)
+  windowState.stop()
+  imageDrop.stop()
   unlistenMenu?.()
   unlistenOpenFile?.()
   unlistenClose?.()
@@ -529,6 +544,7 @@ onBeforeUnmount(() => {
           class="h-7 cursor-pointer rounded-md border border-border bg-background px-2 text-xs text-foreground outline-none hover:bg-accent focus:ring-2 focus:ring-sky-200 dark:focus:ring-sky-800"
           :aria-label="t('app.structure')"
           :value="docStore.doc.structure"
+          data-structure-select
           @change="onStructureChange"
         >
           <option v-for="item in structures" :key="item.value" :value="item.value">

@@ -252,7 +252,14 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="space-y-5 p-3" data-notes-panel>
-    <p v-if="!selected" class="py-6 text-center text-xs text-muted-foreground">
+    <p
+      v-if="docStore.hasMultiSelection"
+      class="py-6 text-center text-xs text-muted-foreground"
+      data-notes-multi
+    >
+      {{ t('inspector.multiNotes') }}
+    </p>
+    <p v-else-if="!selected" class="py-6 text-center text-xs text-muted-foreground">
       {{ t('inspector.noSelection') }}
     </p>
 

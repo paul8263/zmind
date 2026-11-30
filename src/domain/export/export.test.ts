@@ -67,6 +67,37 @@ describe('SVG export', () => {
     expect(rendered.svg).toContain('data-indicator="notes"')
     expect(rendered.svg).toContain('data-indicator="link"')
   })
+
+  it('renders boundaries, relationships and summaries', () => {
+    const doc = makeDocument()
+    const child = doc.root.children[0]
+    const grandchild = child.children[0]
+    doc.boundaries = [{ id: 'b1', nodeIds: [child.id], label: 'Group' }]
+    doc.summaries = [{ id: 's1', nodeIds: [grandchild.id], title: 'Summary' }]
+    doc.relationships = [{ id: 'r1', fromId: child.id, toId: grandchild.id, label: 'link' }]
+
+    const rendered = renderDocumentSvg(doc, resolveTheme('classic'))
+
+    expect(rendered.svg).toContain('data-boundary-id="b1"')
+    expect(rendered.svg).toContain('data-summary-id="s1"')
+    expect(rendered.svg).toContain('data-relationship-id="r1"')
+    expect(rendered.svg).toContain('Group')
+    expect(rendered.svg).toContain('Summary')
+    expect(rendered.svg).toContain('link')
+  })
+
+  it('renders images through the resolver', () => {
+    const doc = makeDocument()
+    const child = doc.root.children[0]
+    child.image = { src: 'asset:demo.png', width: 40, height: 20 }
+
+    const rendered = renderDocumentSvg(doc, resolveTheme('classic'), {
+      resolveImage: (src) => (src === 'asset:demo.png' ? 'data:image/png;base64,AAAA' : src),
+    })
+
+    expect(rendered.svg).toContain('<image')
+    expect(rendered.svg).toContain('data:image/png;base64,AAAA')
+  })
 })
 
 describe('Markdown export', () => {

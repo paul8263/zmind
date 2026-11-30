@@ -1,9 +1,9 @@
 import { produce } from 'immer'
 
-import { cloneTopicForest, insertTopicForest } from '@/domain/commands/clipboard'
-import { moveNode } from '@/domain/commands/tree'
+import { cloneTopicForest } from '@/domain/commands/clipboard'
+import { insertNodesToTarget, moveNodesToTarget } from '@/domain/commands/tree'
 import { findNode } from '@/domain/model/tree'
-import type { MindMapSheet } from '@/domain/model/types'
+import type { MindMapSheet, TopicNode } from '@/domain/model/types'
 import type { MindMapTheme } from '@/domain/theme'
 
 import type { DropTarget } from './drop'
@@ -25,26 +25,30 @@ export interface DropPreviewOptions {
 export function buildDropPreview(
   doc: MindMapSheet,
   theme: MindMapTheme,
-  draggedId: string,
+  draggedId: string | string[],
   target: DropTarget,
   options: DropPreviewOptions = {},
 ): DropPreview | null {
   const mode = options.mode ?? 'move'
+  const ids = Array.isArray(draggedId) ? draggedId : [draggedId]
+  if (ids.length === 0) return null
 
   if (mode === 'copy') {
-    const node = findNode(doc.root, draggedId)
-    if (!node) return null
+    const nodes = ids
+      .map((id) => findNode(doc.root, id))
+      .filter((node): node is TopicNode => Boolean(node))
+    if (nodes.length === 0) return null
 
-    const clone = cloneTopicForest([node])[0]
-    let inserted = 0
+    const clones = cloneTopicForest(nodes)
+    let inserted = false
     const previewDoc = produce(doc, (draft) => {
-      inserted = insertTopicForest(draft, target.newParentId, target.index, [clone])
+      inserted = insertNodesToTarget(draft, clones, target.nodeId, target.mode)
     })
 
     if (!inserted) return null
 
     const layout = layoutDocument(previewDoc, theme)
-    const ghost = layout.byId.get(clone.id)
+    const ghost = layout.byId.get(clones[0].id)
     if (!ghost) return null
 
     return { layout, ghost, target, mode }
@@ -52,13 +56,13 @@ export function buildDropPreview(
 
   let moved = false
   const previewDoc = produce(doc, (draft) => {
-    moved = moveNode(draft, draggedId, target.newParentId, target.index)
+    moved = moveNodesToTarget(draft, ids, target.nodeId, target.mode)
   })
 
   if (!moved) return null
 
   const layout = layoutDocument(previewDoc, theme)
-  const ghost = layout.byId.get(draggedId)
+  const ghost = layout.byId.get(ids[0])
   if (!ghost) return null
 
   return { layout, ghost, target, mode }

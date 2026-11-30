@@ -1,10 +1,20 @@
 import { z } from 'zod'
 
 import { createId } from './document'
-import type { MindMapSheet, MindMapWorkbook, TopicNode } from './types'
+import type { Boundary, MindMapSheet, MindMapWorkbook, Summary, TopicNode } from './types'
 
 const lineStyleSchema = z.enum(['solid', 'dashed', 'dotted'])
 const nodeShapeSchema = z.enum(['rounded', 'rect', 'ellipse', 'underline', 'none'])
+const structureSchema = z.enum([
+  'logic-right',
+  'logic-left',
+  'logic-both',
+  'org-down',
+  'mind-map',
+  'fishbone',
+  'timeline',
+  'bracket',
+])
 
 export const nodeStyleSchema = z.object({
   fill: z.string().optional(),
@@ -79,45 +89,80 @@ const relationshipSchema = z.object({
       color: z.string().optional(),
       width: z.number().optional(),
       dashed: z.boolean().optional(),
+      arrow: z.enum(['target', 'both', 'none']).optional(),
     })
     .optional(),
 })
 
-const boundarySchema = z.object({
+const v2BoundarySchema = z.object({
   id: z.string(),
   nodeId: z.string(),
   label: z.string().optional(),
   color: z.string().optional(),
 })
 
-const summarySchema = z.object({
+const v2SummarySchema = z.object({
   id: z.string(),
   nodeId: z.string(),
   title: z.string(),
 })
 
-const sheetShape = {
+const v3BoundarySchema = z.object({
+  id: z.string(),
+  nodeIds: z.array(z.string()).min(1),
+  label: z.string().optional(),
+  color: z.string().optional(),
+})
+
+const v3SummarySchema = z.object({
+  id: z.string(),
+  nodeIds: z.array(z.string()).min(1),
+  title: z.string(),
+  color: z.string().optional(),
+})
+
+const baseSheetShape = {
   id: z.string(),
   title: z.string(),
   root: topicNodeSchema,
   themeId: z.string(),
-  structure: z.enum(['logic-right', 'logic-left', 'logic-both', 'org-down', 'mind-map']),
+  structure: structureSchema,
   relationships: z.array(relationshipSchema),
-  boundaries: z.array(boundarySchema),
-  summaries: z.array(summarySchema),
   createdAt: z.string(),
   updatedAt: z.string(),
 }
 
-export const mindMapSheetSchema: z.ZodType<MindMapSheet> = z.object(sheetShape)
+const v2SheetSchema = z.object({
+  ...baseSheetShape,
+  boundaries: z.array(v2BoundarySchema),
+  summaries: z.array(v2SummarySchema),
+})
+
+const v3SheetSchema = z.object({
+  ...baseSheetShape,
+  boundaries: z.array(v3BoundarySchema),
+  summaries: z.array(v3SummarySchema),
+})
+
+export const mindMapSheetSchema: z.ZodType<MindMapSheet> = v3SheetSchema
 
 const legacyDocumentSchema = z.object({
   schemaVersion: z.literal(1),
-  ...sheetShape,
+  ...v2SheetSchema.shape,
+})
+
+const v2WorkbookSchema = z.object({
+  schemaVersion: z.literal(2),
+  id: z.string(),
+  title: z.string(),
+  sheets: z.array(v2SheetSchema).min(1),
+  activeSheetId: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
 })
 
 export const mindMapWorkbookSchema: z.ZodType<MindMapWorkbook> = z.object({
-  schemaVersion: z.literal(2),
+  schemaVersion: z.literal(3),
   id: z.string(),
   title: z.string(),
   sheets: z.array(mindMapSheetSchema).min(1),
@@ -126,27 +171,46 @@ export const mindMapWorkbookSchema: z.ZodType<MindMapWorkbook> = z.object({
   updatedAt: z.string(),
 })
 
+type V2Sheet = z.infer<typeof v2SheetSchema>
+
+function migrateV2Sheet(sheet: V2Sheet): MindMapSheet {
+  return {
+    id: sheet.id,
+    title: sheet.title,
+    root: sheet.root,
+    themeId: sheet.themeId,
+    structure: sheet.structure,
+    relationships: sheet.relationships,
+    boundaries: sheet.boundaries.map(
+      (boundary): Boundary => ({
+        id: boundary.id,
+        nodeIds: [boundary.nodeId],
+        ...(boundary.label !== undefined ? { label: boundary.label } : {}),
+        ...(boundary.color !== undefined ? { color: boundary.color } : {}),
+      }),
+    ),
+    summaries: sheet.summaries.map(
+      (summary): Summary => ({
+        id: summary.id,
+        nodeIds: [summary.nodeId],
+        title: summary.title,
+      }),
+    ),
+    createdAt: sheet.createdAt,
+    updatedAt: sheet.updatedAt,
+  }
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
 
 export function migrateLegacyDocument(input: unknown): MindMapWorkbook {
   const legacy = legacyDocumentSchema.parse(input)
-  const sheet: MindMapSheet = {
-    id: legacy.id,
-    title: legacy.title,
-    root: legacy.root,
-    themeId: legacy.themeId,
-    structure: legacy.structure,
-    relationships: legacy.relationships,
-    boundaries: legacy.boundaries,
-    summaries: legacy.summaries,
-    createdAt: legacy.createdAt,
-    updatedAt: legacy.updatedAt,
-  }
+  const sheet = migrateV2Sheet(legacy)
 
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     id: createId('workbook'),
     title: sheet.title,
     sheets: [sheet],
@@ -156,9 +220,26 @@ export function migrateLegacyDocument(input: unknown): MindMapWorkbook {
   }
 }
 
+function migrateV2Workbook(input: unknown): MindMapWorkbook {
+  const workbook = v2WorkbookSchema.parse(input)
+
+  return {
+    schemaVersion: 3,
+    id: workbook.id,
+    title: workbook.title,
+    sheets: workbook.sheets.map(migrateV2Sheet),
+    activeSheetId: workbook.activeSheetId,
+    createdAt: workbook.createdAt,
+    updatedAt: workbook.updatedAt,
+  }
+}
+
 export function parseWorkbook(input: unknown): MindMapWorkbook {
   if (isRecord(input) && input.schemaVersion === 1) {
     return migrateLegacyDocument(input)
+  }
+  if (isRecord(input) && input.schemaVersion === 2) {
+    return migrateV2Workbook(input)
   }
 
   return mindMapWorkbookSchema.parse(input)

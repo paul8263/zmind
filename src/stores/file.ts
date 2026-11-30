@@ -2,6 +2,12 @@ import { defineStore } from 'pinia'
 import { watch } from 'vue'
 
 import { createBlankWorkbook } from '@/domain/model/document'
+import {
+  createRecoveryPackage,
+  createWorkbookPackage,
+  parseRecoveryPackage,
+  parseWorkbookPackage,
+} from '@/domain/model/package'
 import { safeParseWorkbook } from '@/domain/model/schema'
 import type { MindMapWorkbook } from '@/domain/model/types'
 import { translate } from '@/i18n'
@@ -13,11 +19,13 @@ import {
   readDocumentFile,
   readRecovery,
   saveFileDialog,
+  setRecentFiles,
   takePendingOpenFile,
   writeDocumentFile,
   writeRecovery,
 } from '@/lib/fileBridge'
 
+import { useAssetStore } from './assets'
 import { useDocumentStore } from './document'
 import { useUiStore } from './ui'
 
@@ -35,6 +43,7 @@ export interface RecoverySnapshot {
   path: string | null
   savedAt: string
   workbook: MindMapWorkbook
+  assets: Record<string, Uint8Array>
 }
 
 type PendingAction = 'new' | 'open' | 'open-path' | 'exit' | 'replace-workbook'
@@ -68,45 +77,47 @@ function safeFileTitle(title: string, fallback: string): string {
   return cleaned || fallback
 }
 
-function serializeWorkbook(workbook: MindMapWorkbook, pretty = false): string {
-  return pretty ? JSON.stringify(workbook, null, 2) : JSON.stringify(workbook)
-}
-
 function workbookFingerprint(workbook: MindMapWorkbook): string {
   return JSON.stringify(workbook, (key, value) =>
     key === 'updatedAt' || key === 'activeSheetId' ? undefined : value,
   )
 }
 
-function parseWorkbookText(text: string): MindMapWorkbook | null {
-  try {
-    const parsed = safeParseWorkbook(JSON.parse(text))
-    return parsed.success ? parsed.data : null
-  } catch {
-    return null
+function parseRecovery(raw: ArrayBuffer | string | null): RecoverySnapshot | null {
+  if (!raw) return null
+
+  if (typeof raw === 'string') {
+    try {
+      const data = JSON.parse(raw) as {
+        path?: unknown
+        savedAt?: unknown
+        workbook?: unknown
+        document?: unknown
+      }
+      if (typeof data.savedAt !== 'string') return null
+
+      const parsed = safeParseWorkbook(data.workbook ?? data.document)
+      if (!parsed.success) return null
+
+      return {
+        path: typeof data.path === 'string' ? data.path : null,
+        savedAt: data.savedAt,
+        workbook: parsed.data,
+        assets: {},
+      }
+    } catch {
+      return null
+    }
   }
-}
 
-function parseRecovery(text: string): RecoverySnapshot | null {
-  try {
-    const data = JSON.parse(text) as {
-      path?: unknown
-      savedAt?: unknown
-      workbook?: unknown
-      document?: unknown
-    }
-    if (typeof data.savedAt !== 'string') return null
+  const parsed = parseRecoveryPackage(raw)
+  if (!parsed) return null
 
-    const parsed = safeParseWorkbook(data.workbook ?? data.document)
-    if (!parsed.success) return null
-
-    return {
-      path: typeof data.path === 'string' ? data.path : null,
-      savedAt: data.savedAt,
-      workbook: parsed.data,
-    }
-  } catch {
-    return null
+  return {
+    path: parsed.recovery.path,
+    savedAt: parsed.recovery.savedAt,
+    workbook: parsed.workbook,
+    assets: parsed.assets,
   }
 }
 
@@ -229,6 +240,8 @@ export const useFileStore = defineStore('file', {
     async initialize() {
       if (!isDesktop()) return
 
+      void this.syncNativeRecentFiles()
+
       const pendingPath = await takePendingOpenFile().catch(() => null)
       if (pendingPath) {
         await this.openPathNow(pendingPath)
@@ -267,12 +280,14 @@ export const useFileStore = defineStore('file', {
         translate(locale, 'sheet.defaultName', { index: 1 }),
         translate(locale, 'file.centralTopic'),
       )
+      useAssetStore().clear()
       this.loadWorkbook(workbook, null)
     },
     loadExample() {
       useDocumentStore().loadExampleIntoCurrentSheet()
     },
     loadExternalWorkbook(workbook: MindMapWorkbook) {
+      useAssetStore().clear()
       useDocumentStore().loadWorkbook(workbook)
       this.path = null
       this.savedSnapshot = workbookFingerprint(workbook)
@@ -332,13 +347,14 @@ export const useFileStore = defineStore('file', {
       this.busy = true
       try {
         const contents = await readDocumentFile(path)
-        const workbook = parseWorkbookText(contents)
-        if (!workbook) {
+        const parsed = parseWorkbookPackage(contents)
+        if (!parsed) {
           this.setError('file.errorInvalid')
           return false
         }
 
-        this.loadWorkbook(workbook, path)
+        useAssetStore().setAll(parsed.assets)
+        this.loadWorkbook(parsed.workbook, path)
         return true
       } catch (error) {
         this.setError('file.errorOpen', error)
@@ -388,7 +404,9 @@ export const useFileStore = defineStore('file', {
     async writeTo(path: string): Promise<boolean> {
       this.busy = true
       try {
-        const contents = serializeWorkbook(useDocumentStore().workbook, true)
+        const workbook = useDocumentStore().workbook
+        const assets = useAssetStore().collect(workbook)
+        const contents = createWorkbookPackage(workbook, assets)
         await writeDocumentFile(path, contents)
         this.path = path
         this.markClean()
@@ -448,6 +466,7 @@ export const useFileStore = defineStore('file', {
     restoreRecovery() {
       if (!this.recovery) return
       const snapshot = this.recovery
+      useAssetStore().setAll(snapshot.assets)
       useDocumentStore().loadWorkbook(snapshot.workbook)
       this.path = snapshot.path
       this.savedSnapshot = workbookFingerprint(snapshot.workbook)
@@ -463,10 +482,11 @@ export const useFileStore = defineStore('file', {
     async writeRecoverySnapshot() {
       if (!isDesktop() || !this.dirty) return
 
-      const payload = JSON.stringify({
+      const workbook = useDocumentStore().workbook
+      const assets = useAssetStore().collect(workbook)
+      const payload = createRecoveryPackage(workbook, assets, {
         path: this.path,
         savedAt: new Date().toISOString(),
-        workbook: useDocumentStore().workbook,
       })
 
       try {
@@ -486,14 +506,25 @@ export const useFileStore = defineStore('file', {
         RECENT_LIMIT,
       )
       persistRecentFiles(this.recentFiles)
+      void this.syncNativeRecentFiles()
     },
     removeRecent(path: string) {
       this.recentFiles = this.recentFiles.filter((item) => item.path !== path)
       persistRecentFiles(this.recentFiles)
+      void this.syncNativeRecentFiles()
     },
     clearRecent() {
       this.recentFiles = []
       persistRecentFiles(this.recentFiles)
+      void this.syncNativeRecentFiles()
+    },
+    async syncNativeRecentFiles() {
+      if (!isDesktop()) return
+      try {
+        await setRecentFiles(this.recentFiles.map((item) => item.path))
+      } catch {
+        // The recent list stays available in the in-app menu if the native menu cannot be updated.
+      }
     },
     setError(key: MessageKey, error?: unknown) {
       this.errorKey = key

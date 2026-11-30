@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 
 import type { Locale } from '@/i18n/messages'
 
-export type InspectorTab = 'style' | 'notes' | 'theme' | 'markers'
+export type InspectorTab = 'style' | 'notes' | 'image' | 'theme' | 'markers'
 
 export const OUTLINE_WIDTH_MIN = 200
 export const OUTLINE_WIDTH_MAX = 560

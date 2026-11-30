@@ -1,0 +1,63 @@
+<script setup lang="ts">
+import type { Rect, SummaryLayout } from '@/domain/layout/logical'
+import type { MindMapTheme } from '@/domain/theme'
+
+defineProps<{
+  summaries: SummaryLayout[]
+  bounds: Rect
+  selectedId?: string | null
+  theme: MindMapTheme
+}>()
+
+const emit = defineEmits<{
+  select: [id: string]
+}>()
+</script>
+
+<template>
+  <div class="pointer-events-none absolute top-0 left-0" :style="{ width: `${bounds.width}px` }">
+    <svg
+      class="pointer-events-none absolute top-0 left-0 overflow-visible"
+      :width="bounds.width"
+      :height="bounds.height"
+      aria-hidden="true"
+    >
+      <path
+        v-for="summary in summaries"
+        :key="`path-${summary.id}`"
+        :d="summary.path"
+        fill="none"
+        :stroke="summary.color"
+        :stroke-width="selectedId === summary.id ? 3 : 1.5"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+    </svg>
+
+    <div
+      v-for="summary in summaries"
+      :key="summary.id"
+      class="pointer-events-auto absolute flex cursor-pointer items-center justify-center border-2 px-3 text-center text-xs shadow-sm"
+      :class="
+        selectedId === summary.id
+          ? 'ring-2 ring-sky-400 ring-offset-2 ring-offset-transparent'
+          : ''
+      "
+      :style="{
+        left: `${summary.x}px`,
+        top: `${summary.y}px`,
+        width: `${summary.width}px`,
+        height: `${summary.height}px`,
+        borderColor: summary.color,
+        borderRadius: '8px',
+        background: theme.nodeFill,
+        color: theme.nodeText,
+      }"
+      :data-summary-id="summary.id"
+      @pointerdown.stop
+      @click.stop="emit('select', summary.id)"
+    >
+      <span class="w-full break-words whitespace-pre-wrap">{{ summary.title }}</span>
+    </div>
+  </div>
+</template>

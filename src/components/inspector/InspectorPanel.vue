@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { X } from '@lucide/vue'
+import { computed } from 'vue'
 
 import { Button } from '@/components/ui/button'
 import { useI18n } from '@/i18n'
 import { useDocumentStore } from '@/stores/document'
 import { useUiStore } from '@/stores/ui'
 
+import EntityPanel from './EntityPanel.vue'
+import ImagePanel from './ImagePanel.vue'
 import MarkerPanel from './MarkerPanel.vue'
 import NotesPanel from './NotesPanel.vue'
 import StylePanel from './StylePanel.vue'
@@ -18,9 +21,25 @@ const { t } = useI18n()
 const tabs = [
   { value: 'style', labelKey: 'inspector.style' },
   { value: 'notes', labelKey: 'inspector.notes' },
+  { value: 'image', labelKey: 'inspector.image' },
   { value: 'theme', labelKey: 'inspector.theme' },
   { value: 'markers', labelKey: 'inspector.markers' },
 ] as const
+
+const entityTitle = computed(() => {
+  if (docStore.selectionKind === 'relationship') {
+    const relationship = docStore.selectedRelationship
+    return relationship?.label || t('entity.relationship')
+  }
+  if (docStore.selectionKind === 'boundary') {
+    const boundary = docStore.selectedBoundary
+    return boundary?.label || t('entity.boundary')
+  }
+  if (docStore.selectionKind === 'summary') {
+    return docStore.selectedSummary?.title || t('entity.summary')
+  }
+  return ''
+})
 </script>
 
 <template>
@@ -43,36 +62,55 @@ const tabs = [
       </Button>
     </div>
 
-    <div class="flex shrink-0 gap-1 border-b border-border px-2 pt-2">
-      <button
-        v-for="tab in tabs"
-        :key="tab.value"
-        type="button"
-        class="flex-1 border-b-2 px-2 py-1.5 text-xs transition-colors"
-        :class="
-          uiStore.inspectorTab === tab.value
-            ? 'border-sky-500 font-medium text-foreground'
-            : 'border-transparent text-muted-foreground hover:text-foreground'
-        "
-        :data-inspector-tab="tab.value"
-        @click="uiStore.setInspectorTab(tab.value)"
+    <template v-if="docStore.selectionKind !== 'topics'">
+      <div
+        class="shrink-0 truncate border-b border-border px-3 py-1.5 text-[11px] text-muted-foreground"
       >
-        {{ t(tab.labelKey) }}
-      </button>
-    </div>
+        {{ entityTitle }}
+      </div>
+      <div class="min-h-0 flex-1 overflow-auto">
+        <EntityPanel />
+      </div>
+    </template>
 
-    <div
-      v-if="uiStore.inspectorTab !== 'theme' && docStore.selectedNode"
-      class="shrink-0 truncate border-b border-border px-3 py-1.5 text-[11px] text-muted-foreground"
-    >
-      {{ docStore.selectedNode.title || t('topic.untitled') }}
-    </div>
+    <template v-else>
+      <div class="flex shrink-0 gap-1 border-b border-border px-2 pt-2">
+        <button
+          v-for="tab in tabs"
+          :key="tab.value"
+          type="button"
+          class="flex-1 border-b-2 px-2 py-1.5 text-xs transition-colors"
+          :class="
+            uiStore.inspectorTab === tab.value
+              ? 'border-sky-500 font-medium text-foreground'
+              : 'border-transparent text-muted-foreground hover:text-foreground'
+          "
+          :data-inspector-tab="tab.value"
+          @click="uiStore.setInspectorTab(tab.value)"
+        >
+          {{ t(tab.labelKey) }}
+        </button>
+      </div>
 
-    <div class="min-h-0 flex-1 overflow-auto">
-      <StylePanel v-if="uiStore.inspectorTab === 'style'" />
-      <NotesPanel v-else-if="uiStore.inspectorTab === 'notes'" />
-      <MarkerPanel v-else-if="uiStore.inspectorTab === 'markers'" />
-      <ThemePanel v-else />
-    </div>
+      <div
+        v-if="uiStore.inspectorTab !== 'theme' && docStore.selectedNode"
+        class="shrink-0 truncate border-b border-border px-3 py-1.5 text-[11px] text-muted-foreground"
+      >
+        <template v-if="docStore.hasMultiSelection">
+          {{ t('inspector.multiSelection', { count: docStore.selectionCount }) }}
+        </template>
+        <template v-else>
+          {{ docStore.selectedNode.title || t('topic.untitled') }}
+        </template>
+      </div>
+
+      <div class="min-h-0 flex-1 overflow-auto">
+        <StylePanel v-if="uiStore.inspectorTab === 'style'" />
+        <NotesPanel v-else-if="uiStore.inspectorTab === 'notes'" />
+        <ImagePanel v-else-if="uiStore.inspectorTab === 'image'" />
+        <MarkerPanel v-else-if="uiStore.inspectorTab === 'markers'" />
+        <ThemePanel v-else />
+      </div>
+    </template>
   </aside>
 </template>

@@ -5,17 +5,22 @@ import {
   CopyPlus,
   CornerDownRight,
   ExternalLink,
+  Focus,
+  GitBranch,
   Keyboard as KeyboardIcon,
   ListPlus,
   Maximize,
+  Minimize,
   Minus,
   Pencil,
   Plus,
   RotateCcw,
   Scissors,
   Search,
+  SquareDashed,
   StickyNote,
   Tags,
+  TextQuote,
   Trash2,
   X,
 } from '@lucide/vue'
@@ -38,8 +43,10 @@ import { useNodeNavigation } from '@/composables/useNodeNavigation'
 import { cullLayout } from '@/domain/layout/culling'
 import { resolveDropTarget, type DropTarget } from '@/domain/layout/drop'
 import type { LayoutNode } from '@/domain/layout/logical'
+import type { Rect } from '@/domain/layout/logical'
 import { buildDropPreview, type DropPreview } from '@/domain/layout/preview'
 import { resolveNodeStyle } from '@/domain/layout/style'
+import { isDescendant, topLevelSelection } from '@/domain/model/tree'
 import type { TextRange } from '@/domain/search/search'
 import { SHORTCUT_GROUPS } from '@/domain/shortcuts'
 import { useI18n } from '@/i18n'
@@ -51,13 +58,18 @@ import { useSearchStore } from '@/stores/search'
 import { useUiStore } from '@/stores/ui'
 import { useViewportStore } from '@/stores/viewport'
 
+import BoundaryLayer from './BoundaryLayer.vue'
 import ConnectionLayer from './ConnectionLayer.vue'
 import EmptyCanvasState from './EmptyCanvasState.vue'
+import GuideLayer from './GuideLayer.vue'
+import RelationshipLayer from './RelationshipLayer.vue'
 import SearchBar from '../search/SearchBar.vue'
+import SummaryLayer from './SummaryLayer.vue'
 import TopicNodeView from './TopicNodeView.vue'
 
 interface DragState {
   nodeId: string
+  nodeIds: string[]
   pointerId: number
   startX: number
   startY: number
@@ -68,6 +80,16 @@ interface DragState {
   active: boolean
   copy: boolean
   target: DropTarget | null
+}
+
+interface MarqueeState {
+  pointerId: number
+  startX: number
+  startY: number
+  currentX: number
+  currentY: number
+  additive: boolean
+  baseIds: string[]
 }
 
 type ContextMenuKind = 'node' | 'canvas'
@@ -104,6 +126,7 @@ const EMPTY_IDS = new Set<string>()
 
 const containerRef = ref<HTMLDivElement | null>(null)
 const drag = ref<DragState | null>(null)
+const marquee = ref<MarqueeState | null>(null)
 const dropPreview = shallowRef<DropPreview | null>(null)
 let previewKey: string | null = null
 const previewCache = new Map<string, DropPreview | null>()
@@ -144,9 +167,10 @@ const renderLayout = computed(() => {
 })
 const visibleNodes = computed(() => {
   const nodes = renderLayout.value.nodes
-  const draggedId = drag.value?.active ? drag.value.nodeId : null
-  if (!dropPreview.value || dropPreview.value.mode !== 'move' || !draggedId) return nodes
-  return nodes.filter((node) => node.id !== draggedId)
+  const draggedIds = drag.value?.active ? drag.value.nodeIds : null
+  if (!dropPreview.value || dropPreview.value.mode !== 'move' || !draggedIds?.length) return nodes
+  const hidden = new Set(draggedIds)
+  return nodes.filter((node) => !hidden.has(node.id))
 })
 const isEmpty = computed(() => docStore.doc.root.children.length === 0 && !docStore.editingNodeId)
 const contextNode = computed(() => {
@@ -157,7 +181,32 @@ const contextMenuStyle = computed(() => ({
   left: `${contextMenu.value?.x ?? 0}px`,
   top: `${contextMenu.value?.y ?? 0}px`,
 }))
+const marqueeStyle = computed(() => {
+  const state = marquee.value
+  if (!state) return null
+
+  const left = Math.min(state.startX, state.currentX)
+  const top = Math.min(state.startY, state.currentY)
+  const width = Math.abs(state.currentX - state.startX)
+  const height = Math.abs(state.currentY - state.startY)
+
+  return {
+    left: `${left}px`,
+    top: `${top}px`,
+    width: `${width}px`,
+    height: `${height}px`,
+  }
+})
 const searchOpen = computed(() => searchStore.open)
+const selectedBoundaryId = computed(() =>
+  docStore.selectionKind === 'boundary' ? docStore.selectedEntityId : null,
+)
+const selectedRelationshipId = computed(() =>
+  docStore.selectionKind === 'relationship' ? docStore.selectedEntityId : null,
+)
+const selectedSummaryId = computed(() =>
+  docStore.selectionKind === 'summary' ? docStore.selectedEntityId : null,
+)
 const activeSearchId = computed(() => (searchStore.open ? searchStore.activeMatchId : null))
 const searchMatchIds = computed(() => (searchStore.open ? searchStore.matchIds : EMPTY_IDS))
 const searchTitleRanges = computed(() =>
@@ -202,6 +251,42 @@ const contextMenuItems = computed<ContextMenuItem[]>(() => {
         action: () => searchStore.openFind(),
       },
       {
+        id: 'fit-selection',
+        label: t('canvas.fitSelection'),
+        icon: Focus,
+        action: () => fitSelectionToView(),
+      },
+      {
+        id: 'expand-all',
+        label: t('canvas.expandAll'),
+        icon: Maximize,
+        action: () => docStore.setCollapsedAll(false),
+      },
+      {
+        id: 'collapse-all',
+        label: t('canvas.collapseAll'),
+        icon: Minimize,
+        action: () => docStore.setCollapsedAll(true),
+      },
+      {
+        id: 'expand-depth-1',
+        label: t('canvas.expandToDepth', { depth: 1 }),
+        icon: ListPlus,
+        action: () => docStore.collapseToDepth(1),
+      },
+      {
+        id: 'expand-depth-2',
+        label: t('canvas.expandToDepth', { depth: 2 }),
+        icon: ListPlus,
+        action: () => docStore.collapseToDepth(2),
+      },
+      {
+        id: 'expand-depth-3',
+        label: t('canvas.expandToDepth', { depth: 3 }),
+        icon: ListPlus,
+        action: () => docStore.collapseToDepth(3),
+      },
+      {
         id: 'fit',
         label: t('canvas.fit'),
         shortcut: 'Ctrl+0',
@@ -234,6 +319,8 @@ const contextMenuItems = computed<ContextMenuItem[]>(() => {
   const isRoot = node.parentId === null
   const hasChildren = node.node.children.length > 0
   const hasLink = Boolean(node.node.hyperlink)
+  const selectedIds = docStore.selectedNodeIds
+  const canModifySelection = selectedIds.some((id) => id !== docStore.doc.root.id)
 
   const items: ContextMenuItem[] = [
     {
@@ -263,16 +350,16 @@ const contextMenuItems = computed<ContextMenuItem[]>(() => {
       label: t('context.copy'),
       shortcut: 'Ctrl+C',
       icon: Copy,
-      disabled: isRoot,
-      action: () => clipboard.copy(node.id),
+      disabled: !canModifySelection,
+      action: () => clipboard.copy(),
     },
     {
       id: 'cut',
       label: t('context.cut'),
       shortcut: 'Ctrl+X',
       icon: Scissors,
-      disabled: isRoot,
-      action: () => clipboard.cut(node.id),
+      disabled: !canModifySelection,
+      action: () => clipboard.cut(),
     },
     {
       id: 'paste',
@@ -287,16 +374,53 @@ const contextMenuItems = computed<ContextMenuItem[]>(() => {
       label: t('context.duplicate'),
       shortcut: 'Ctrl+D',
       icon: CopyPlus,
-      disabled: isRoot,
-      action: () => clipboard.duplicate(node.id),
+      disabled: !canModifySelection,
+      action: () => clipboard.duplicate(),
     },
     {
       id: 'notes',
       label: t('context.notes'),
       icon: StickyNote,
+      disabled: docStore.hasMultiSelection,
       action: () => {
         docStore.select(node.id)
         uiStore.openNotes()
+      },
+    },
+    {
+      id: 'relationship',
+      label: t('context.relationship'),
+      icon: GitBranch,
+      disabled: selectedIds.length !== 2,
+      action: () => {
+        if (selectedIds.length === 2) {
+          docStore.addRelationship(selectedIds[0], selectedIds[1])
+          uiStore.inspectorOpen = true
+        }
+      },
+    },
+    {
+      id: 'boundary',
+      label: t('context.boundary'),
+      icon: SquareDashed,
+      disabled: selectedIds.length === 0,
+      action: () => {
+        if (selectedIds.length > 0) {
+          docStore.addBoundary(selectedIds)
+          uiStore.inspectorOpen = true
+        }
+      },
+    },
+    {
+      id: 'summary',
+      label: t('context.summary'),
+      icon: TextQuote,
+      disabled: selectedIds.length === 0,
+      action: () => {
+        if (selectedIds.length > 0) {
+          docStore.addSummary(selectedIds)
+          uiStore.inspectorOpen = true
+        }
       },
     },
   ]
@@ -316,7 +440,6 @@ const contextMenuItems = computed<ContextMenuItem[]>(() => {
       label: t('context.markers'),
       icon: Tags,
       action: () => {
-        docStore.select(node.id)
         uiStore.openMarkers()
       },
     },
@@ -333,9 +456,9 @@ const contextMenuItems = computed<ContextMenuItem[]>(() => {
       label: t('context.delete'),
       shortcut: 'Del',
       icon: Trash2,
-      disabled: isRoot,
+      disabled: !canModifySelection,
       danger: true,
-      action: () => docStore.remove(node.id),
+      action: () => docStore.removeSelected(),
     },
   )
 
@@ -462,6 +585,10 @@ function nodeMemo(node: LayoutNode) {
     node.node.markers,
     node.node.notes,
     node.node.hyperlink,
+    node.node.image?.src,
+    node.node.image?.width,
+    node.node.image?.height,
+    node.imageLayout,
     node.markerLayout,
     node.depth,
     node.x,
@@ -469,9 +596,10 @@ function nodeMemo(node: LayoutNode) {
     node.width,
     node.height,
     node.branchColor,
+    docStore.selectedNodeIds.includes(node.id),
     docStore.selectedNodeId === node.id,
     docStore.editingNodeId === node.id && docStore.editingSource === 'canvas',
-    drag.value?.active === true && drag.value.nodeId === node.id,
+    drag.value?.active === true && drag.value.nodeIds.includes(node.id),
     searchStateFor(node.id),
     rangesSignature(node.id),
     uiStore.locale,
@@ -489,9 +617,13 @@ function toWorld(clientX: number, clientY: number) {
   }
 }
 
-function dropTargetKey(target: DropTarget | null, mode: 'move' | 'copy' = 'move'): string | null {
+function dropTargetKey(
+  target: DropTarget | null,
+  mode: 'move' | 'copy' = 'move',
+  nodeIds: string[] = [],
+): string | null {
   return target
-    ? `${target.nodeId}|${target.newParentId}|${target.index}|${target.mode}|${mode}`
+    ? `${target.nodeId}|${target.newParentId}|${target.index}|${target.mode}|${mode}|${nodeIds.join(',')}`
     : null
 }
 
@@ -505,7 +637,7 @@ function refreshDropPreview() {
   const state = drag.value
   const target = state?.target ?? null
   const mode = state?.copy ? 'copy' : 'move'
-  const key = dropTargetKey(target, mode)
+  const key = dropTargetKey(target, mode, state?.nodeIds ?? [])
 
   if (key === previewKey) return
   previewKey = key
@@ -520,16 +652,17 @@ function refreshDropPreview() {
     return
   }
 
-  const preview = buildDropPreview(toRaw(docStore.doc), theme.value, state.nodeId, target, { mode })
+  const preview = buildDropPreview(toRaw(docStore.doc), theme.value, state.nodeIds, target, {
+    mode,
+  })
   previewCache.set(key, preview)
   dropPreview.value = preview
 }
 
-function fitToView() {
+function fitBounds(bounds: Rect) {
   const { width, height } = containerSize()
   if (!width || !height) return
 
-  const bounds = layout.value.bounds
   const padding = 96
   const fitScale = Math.min(
     (width - padding * 2) / Math.max(bounds.width, 1),
@@ -545,6 +678,78 @@ function fitToView() {
   )
   hasFitted = true
   containerRef.value?.focus({ preventScroll: true })
+}
+
+function fitToView() {
+  fitBounds(layout.value.bounds)
+}
+
+function unionRect(nodes: LayoutNode[]): Rect | null {
+  if (nodes.length === 0) return null
+
+  const minX = Math.min(...nodes.map((node) => node.x))
+  const minY = Math.min(...nodes.map((node) => node.y))
+  const maxX = Math.max(...nodes.map((node) => node.x + node.width))
+  const maxY = Math.max(...nodes.map((node) => node.y + node.height))
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY }
+}
+
+function fitSelectionToView() {
+  if (docStore.selectionKind === 'boundary') {
+    const boundary = layout.value.boundaries.find(
+      (item) => item.id === docStore.selectedEntityId,
+    )
+    if (boundary) {
+      fitBounds({
+        x: boundary.x,
+        y: boundary.y,
+        width: boundary.width,
+        height: boundary.height,
+      })
+      return
+    }
+  }
+
+  if (docStore.selectionKind === 'summary') {
+    const summary = layout.value.summaries.find((item) => item.id === docStore.selectedEntityId)
+    if (summary) {
+      fitBounds({
+        x: summary.x,
+        y: summary.y,
+        width: summary.width,
+        height: summary.height,
+      })
+      return
+    }
+  }
+
+  if (docStore.selectionKind === 'relationship') {
+    const relationship = layout.value.relationships.find(
+      (item) => item.id === docStore.selectedEntityId,
+    )
+    if (relationship) {
+      fitBounds(relationship.bounds)
+      return
+    }
+  }
+
+  const nodes: LayoutNode[] = []
+  const seen = new Set<string>()
+  const collect = (node: LayoutNode) => {
+    if (seen.has(node.id)) return
+    seen.add(node.id)
+    nodes.push(node)
+    for (const child of node.children) collect(child)
+  }
+
+  for (const id of docStore.selectedNodeIds) {
+    const node = layout.value.byId.get(id)
+    if (node) collect(node)
+  }
+
+  const bounds = unionRect(nodes)
+  if (bounds) fitBounds(bounds)
+  else fitToView()
 }
 
 function zoomAtCenter(factor: number) {
@@ -635,7 +840,7 @@ function onCanvasContextMenu(event: MouseEvent) {
 
 function onNodeContextMenu(id: string, event: MouseEvent) {
   event.preventDefault()
-  docStore.select(id)
+  if (!docStore.selectedNodeIds.includes(id)) docStore.select(id)
   openContextMenu('node', id, event)
 }
 
@@ -679,6 +884,24 @@ function onBackgroundPointerDown(event: PointerEvent) {
 
   const element = event.currentTarget as HTMLElement
   element.focus({ preventScroll: true })
+
+  if (event.button === 0 && event.shiftKey) {
+    const rect = element.getBoundingClientRect()
+    const x = event.clientX - rect.left
+    const y = event.clientY - rect.top
+    marquee.value = {
+      pointerId: event.pointerId,
+      startX: x,
+      startY: y,
+      currentX: x,
+      currentY: y,
+      additive: event.ctrlKey || event.metaKey,
+      baseIds: event.ctrlKey || event.metaKey ? [...docStore.selectedNodeIds] : [],
+    }
+    element.setPointerCapture(event.pointerId)
+    return
+  }
+
   if (event.button === 0) docStore.clearSelection()
 
   panning = true
@@ -687,15 +910,72 @@ function onBackgroundPointerDown(event: PointerEvent) {
   element.setPointerCapture(event.pointerId)
 }
 
+function updateMarquee(event: PointerEvent) {
+  const state = marquee.value
+  const element = containerRef.value
+  if (!state || !element) return
+
+  const rect = element.getBoundingClientRect()
+  state.currentX = event.clientX - rect.left
+  state.currentY = event.clientY - rect.top
+
+  const start = toWorld(rect.left + state.startX, rect.top + state.startY)
+  const current = toWorld(event.clientX, event.clientY)
+  const left = Math.min(start.x, current.x)
+  const top = Math.min(start.y, current.y)
+  const right = Math.max(start.x, current.x)
+  const bottom = Math.max(start.y, current.y)
+
+  const hits = layout.value.nodes
+    .filter(
+      (node) =>
+        node.x <= right &&
+        node.x + node.width >= left &&
+        node.y <= bottom &&
+        node.y + node.height >= top,
+    )
+    .map((node) => node.id)
+
+  const ids = state.additive
+    ? Array.from(new Set([...state.baseIds, ...hits]))
+    : hits
+
+  if (ids.length > 0) docStore.selectMany(ids, ids[0])
+  else if (!state.additive) docStore.clearSelection()
+}
+
+function finishMarquee(): boolean {
+  const state = marquee.value
+  const element = containerRef.value
+  if (!state) return false
+
+  const moved =
+    Math.hypot(state.currentX - state.startX, state.currentY - state.startY) >= 4
+  if (!moved && !state.additive) docStore.clearSelection()
+
+  marquee.value = null
+  if (element?.hasPointerCapture(state.pointerId)) {
+    element.releasePointerCapture(state.pointerId)
+  }
+  return true
+}
+
 function onNodeDragStart(id: string, event: PointerEvent) {
   const node = layout.value.byId.get(id)
   if (!node?.parentId || docStore.editingNodeId) return
+
+  const selected = docStore.selectedNodeIds
+  const topLevel = topLevelSelection(docStore.doc.root, selected)
+  const nodeIds = topLevel.includes(id) && topLevel.length > 1 ? topLevel : [id]
+
+  if (!selected.includes(id) || !topLevel.includes(id)) docStore.select(id)
 
   closeContextMenu()
   clearDropPreview()
   const point = toWorld(event.clientX, event.clientY)
   drag.value = {
     nodeId: id,
+    nodeIds,
     pointerId: event.pointerId,
     startX: event.clientX,
     startY: event.clientY,
@@ -734,6 +1014,18 @@ function updateDrag(event: PointerEvent) {
     point.y,
     docStore.doc.structure,
   )
+
+  if (
+    state.target &&
+    state.nodeIds.some(
+      (id) =>
+        id === state.target?.nodeId ||
+        isDescendant(docStore.doc.root, id, state.target?.nodeId ?? ''),
+    )
+  ) {
+    state.target = null
+  }
+
   refreshDropPreview()
 }
 
@@ -743,10 +1035,14 @@ function finishDrag() {
 
   if (state.active && state.target) {
     if (state.copy) {
-      clipboard.copyInto(state.nodeId, state.target.newParentId, state.target.index)
+      clipboard.copyManyToTarget(
+        state.nodeIds,
+        state.target.nodeId,
+        state.target.mode,
+      )
     } else {
-      docStore.move(state.nodeId, state.target.newParentId, state.target.index)
-      docStore.select(state.nodeId)
+      docStore.moveManyToTarget(state.nodeIds, state.target.nodeId, state.target.mode)
+      docStore.selectMany(state.nodeIds, state.nodeId)
     }
   }
 
@@ -770,6 +1066,10 @@ function cancelDrag() {
 }
 
 function onPointerMove(event: PointerEvent) {
+  if (marquee.value) {
+    updateMarquee(event)
+    return
+  }
   if (drag.value) {
     updateDrag(event)
     return
@@ -782,6 +1082,7 @@ function onPointerMove(event: PointerEvent) {
 }
 
 function onPointerUp(event: PointerEvent) {
+  if (finishMarquee()) return
   if (finishDrag()) return
   if (!panning) return
 
@@ -793,6 +1094,15 @@ function onPointerUp(event: PointerEvent) {
 }
 
 function onPointerCancel(event: PointerEvent) {
+  if (marquee.value) {
+    const state = marquee.value
+    marquee.value = null
+    const element = event.currentTarget as HTMLElement
+    if (element.hasPointerCapture(state.pointerId)) {
+      element.releasePointerCapture(state.pointerId)
+    }
+    return
+  }
   if (drag.value) {
     cancelDrag()
     return
@@ -940,6 +1250,11 @@ function onKeyDown(event: KeyboardEvent) {
       runCommand('duplicate', () => clipboard.duplicate())
       return
     }
+    if (key === 'a') {
+      event.preventDefault()
+      docStore.selectAll(layout.value.nodes.map((node) => node.id))
+      return
+    }
     if (key === 'f') {
       event.preventDefault()
       runCommand('find', () => searchStore.openFind())
@@ -972,9 +1287,9 @@ function onKeyDown(event: KeyboardEvent) {
       break
     case 'Delete':
     case 'Backspace':
-      if (selectedId) {
+      if (docStore.selectionKind !== 'topics' || docStore.selectedNodeIds.length > 0) {
         event.preventDefault()
-        docStore.remove(selectedId)
+        docStore.removeSelected()
       }
       break
     case 'F2':
@@ -1076,9 +1391,14 @@ function ensureNodeVisible(nodeId: string) {
   if (dx !== 0 || dy !== 0) viewportStore.panBy(dx, dy)
 }
 
-function onSelect(id: string) {
+function onSelect(id: string, event: PointerEvent) {
   closeContextMenu()
-  docStore.select(id)
+  const order = layout.value.nodes.map((node) => node.id)
+
+  if (event.shiftKey) docStore.selectRangeTo(id, order)
+  else if (event.ctrlKey || event.metaKey) docStore.toggleSelection(id)
+  else docStore.select(id)
+
   containerRef.value?.focus({ preventScroll: true })
 }
 
@@ -1100,6 +1420,12 @@ function onCommit(id: string, title: string) {
 
 function onCancel() {
   docStore.stopEditing()
+}
+
+function onSelectEntity(kind: 'relationship' | 'boundary' | 'summary', id: string) {
+  docStore.selectEntity(kind, id)
+  uiStore.inspectorOpen = true
+  containerRef.value?.focus({ preventScroll: true })
 }
 
 function onOpenNotes(id: string) {
@@ -1203,13 +1529,34 @@ onBeforeUnmount(() => {
       class="absolute top-0 left-0 origin-top-left will-change-transform"
       :style="transformStyle"
     >
+      <BoundaryLayer
+        :boundaries="renderLayout.boundaries"
+        :bounds="activeLayout.bounds"
+        :selected-id="selectedBoundaryId"
+        @select="onSelectEntity('boundary', $event)"
+      />
+      <GuideLayer :guides="renderLayout.guides" :bounds="activeLayout.bounds" />
       <ConnectionLayer :connections="renderLayout.connections" :bounds="activeLayout.bounds" />
+      <RelationshipLayer
+        :relationships="renderLayout.relationships"
+        :bounds="activeLayout.bounds"
+        :selected-id="selectedRelationshipId"
+        @select="onSelectEntity('relationship', $event)"
+      />
+      <SummaryLayer
+        :summaries="renderLayout.summaries"
+        :bounds="activeLayout.bounds"
+        :selected-id="selectedSummaryId"
+        :theme="theme"
+        @select="onSelectEntity('summary', $event)"
+      />
       <TopicNodeView
         v-for="node in visibleNodes"
         :key="node.id"
         v-memo="nodeMemo(node)"
         :node="node"
-        :selected="docStore.selectedNodeId === node.id"
+        :selected="docStore.selectedNodeIds.includes(node.id)"
+        :primary="docStore.selectedNodeId === node.id"
         :editing="docStore.editingNodeId === node.id && docStore.editingSource === 'canvas'"
         :dragging="drag?.active && drag.nodeId === node.id"
         :theme="theme"
@@ -1249,12 +1596,13 @@ onBeforeUnmount(() => {
         class="pointer-events-none absolute z-20 flex items-center justify-center border-2 text-center opacity-90 shadow-xl"
         :style="ghostStyle"
         :data-drag-copy="drag.copy ? 'true' : undefined"
+        :data-drag-count="drag.nodeIds.length"
         data-drag-ghost
       >
         <span
-          v-if="drag.copy"
-          class="absolute -top-2 -right-2 flex size-4 items-center justify-center rounded-full bg-sky-500 text-[10px] font-bold text-white"
-          >+</span
+          v-if="drag.copy || drag.nodeIds.length > 1"
+          class="absolute -top-2 -right-2 flex min-w-4 items-center justify-center rounded-full bg-sky-500 px-1 text-[10px] font-bold text-white"
+          >{{ drag.copy ? `+${drag.nodeIds.length}` : drag.nodeIds.length }}</span
         >
         <span class="w-full break-words whitespace-pre-wrap">
           {{ dragNode.node.title || t('topic.untitled') }}
@@ -1263,6 +1611,13 @@ onBeforeUnmount(() => {
     </div>
 
     <EmptyCanvasState v-if="isEmpty" />
+
+    <div
+      v-if="marqueeStyle"
+      class="pointer-events-none absolute z-30 border border-sky-500 bg-sky-400/10"
+      :style="marqueeStyle"
+      data-marquee
+    />
 
     <div
       v-if="contextMenu"
@@ -1322,6 +1677,16 @@ onBeforeUnmount(() => {
       </button>
       <Button variant="ghost" size="icon-sm" :aria-label="t('canvas.zoomIn')" @click="zoomIn">
         <Plus />
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        :aria-label="t('canvas.fitSelection')"
+        :title="t('canvas.fitSelection')"
+        data-fit-selection
+        @click="fitSelectionToView"
+      >
+        <Focus />
       </Button>
       <Button variant="ghost" size="icon-sm" :aria-label="t('canvas.fit')" @click="fitToView">
         <Maximize />

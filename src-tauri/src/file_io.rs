@@ -8,8 +8,11 @@ use tauri::Manager;
 const DOCUMENT_EXTENSION: &str = "zmind";
 const MAX_DOCUMENT_BYTES: u64 = 50 * 1024 * 1024;
 const MAX_EXPORT_BYTES: u64 = 100 * 1024 * 1024;
+const MAX_IMAGE_BYTES: u64 = 12 * 1024 * 1024;
 const RECOVERY_FILE_NAME: &str = "recovery.json";
+const RECOVERY_ARCHIVE_NAME: &str = "recovery.zmind";
 const IMPORT_EXTENSIONS: [&str; 3] = ["md", "markdown", "opml"];
+const IMAGE_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "webp", "gif"];
 const EXPORT_EXTENSIONS: [&str; 5] = ["png", "svg", "md", "markdown", "pdf"];
 
 pub fn validate_document_path(path: &Path) -> Result<(), String> {
@@ -29,6 +32,7 @@ pub fn validate_document_path(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(test)]
 pub fn read_document(path: &str) -> Result<String, String> {
     let path = Path::new(path);
     validate_document_path(path)?;
@@ -42,6 +46,39 @@ pub fn read_document(path: &str) -> Result<String, String> {
     fs::read_to_string(path).map_err(|error| format!("Cannot read {}: {error}", path.display()))
 }
 
+pub fn read_document_bytes(path: &str) -> Result<Vec<u8>, String> {
+    let path = Path::new(path);
+    validate_document_path(path)?;
+
+    let metadata = fs::metadata(path)
+        .map_err(|error| format!("Cannot read {}: {error}", path.display()))?;
+    if metadata.len() > MAX_DOCUMENT_BYTES {
+        return Err("The document is larger than the 50 MB limit".to_string());
+    }
+
+    fs::read(path).map_err(|error| format!("Cannot read {}: {error}", path.display()))
+}
+
+pub fn write_document_bytes(path: &str, contents: &[u8]) -> Result<(), String> {
+    if contents.len() as u64 > MAX_DOCUMENT_BYTES {
+        return Err("The document is larger than the 50 MB limit".to_string());
+    }
+
+    let path = Path::new(path);
+    validate_document_path(path)?;
+
+    let parent = parent_directory(path);
+    if !parent.is_dir() {
+        return Err(format!(
+            "The destination folder does not exist: {}",
+            parent.display()
+        ));
+    }
+
+    atomic_write(path, contents)
+}
+
+#[cfg(test)]
 pub fn write_document(path: &str, contents: &str) -> Result<(), String> {
     if contents.len() as u64 > MAX_DOCUMENT_BYTES {
         return Err("The document is larger than the 50 MB limit".to_string());
@@ -93,6 +130,19 @@ pub fn write_export(path: &str, contents: &[u8]) -> Result<(), String> {
     atomic_write(path, contents)
 }
 
+pub fn read_binary_file_bytes(path: &str) -> Result<Vec<u8>, String> {
+    let path = Path::new(path);
+    validate_extension(path, &IMAGE_EXTENSIONS, "PNG, JPEG, WebP or GIF")?;
+
+    let metadata = fs::metadata(path)
+        .map_err(|error| format!("Cannot read {}: {error}", path.display()))?;
+    if metadata.len() > MAX_IMAGE_BYTES {
+        return Err("The image is larger than the 12 MB limit".to_string());
+    }
+
+    fs::read(path).map_err(|error| format!("Cannot read {}: {error}", path.display()))
+}
+
 pub fn read_recovery_from(data_dir: &Path) -> Result<Option<String>, String> {
     let path = data_dir.join(RECOVERY_FILE_NAME);
     if !path.exists() {
@@ -121,12 +171,19 @@ pub fn write_recovery_to(data_dir: &Path, contents: &str) -> Result<(), String> 
 }
 
 pub fn clear_recovery_from(data_dir: &Path) -> Result<(), String> {
-    let path = data_dir.join(RECOVERY_FILE_NAME);
-    match fs::remove_file(&path) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(format!("Cannot clear recovery data: {error}")),
+    for name in [RECOVERY_FILE_NAME, RECOVERY_ARCHIVE_NAME] {
+        let path = data_dir.join(name);
+        match fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("Cannot clear recovery data: {error}")),
+        }
     }
+    Ok(())
+}
+
+pub fn recovery_archive_path(data_dir: &Path) -> PathBuf {
+    data_dir.join(RECOVERY_ARCHIVE_NAME)
 }
 
 fn portable_data_dir(executable: &Path) -> Option<PathBuf> {

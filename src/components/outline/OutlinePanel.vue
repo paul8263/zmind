@@ -13,21 +13,33 @@ import {
   ListPlus,
   Pencil,
   Scissors,
+  Search,
   StickyNote,
   Tags,
   Trash2,
   X,
 } from '@lucide/vue'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, type Component } from 'vue'
+import { useVirtualizer } from '@tanstack/vue-virtual'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+  type Component,
+} from 'vue'
 
 import { Button } from '@/components/ui/button'
 import { useNodeClipboard } from '@/composables/useNodeClipboard'
-import { findNode } from '@/domain/model/tree'
+import { markerLabel } from '@/domain/markers/labels'
+import { findNode, topLevelSelection } from '@/domain/model/tree'
 import {
   resolveOutlineDrop,
   type OutlineDropMode,
   type OutlineDropTarget,
 } from '@/domain/outline/drop'
+import { flattenOutline } from '@/domain/outline/flatten'
 import { resolveOutlineMove, type OutlineMoveAction } from '@/domain/outline/move'
 import { useI18n } from '@/i18n'
 import { useClipboardStore } from '@/stores/clipboard'
@@ -39,7 +51,7 @@ import {
   useUiStore,
 } from '@/stores/ui'
 
-import OutlineNode from './OutlineNode.vue'
+import OutlineRow from './OutlineRow.vue'
 
 interface OutlineDropHint extends OutlineDropTarget {
   style: Record<string, string>
@@ -47,6 +59,7 @@ interface OutlineDropHint extends OutlineDropTarget {
 
 interface DragState {
   nodeId: string
+  nodeIds: string[]
   startX: number
   startY: number
   active: boolean
@@ -80,12 +93,123 @@ const contextMenuRef = ref<HTMLDivElement | null>(null)
 const contextMenu = ref<ContextMenuState | null>(null)
 const drag = ref<DragState | null>(null)
 const resizing = ref(false)
+const suppressRowClick = ref(false)
 const draggingId = computed(() => (drag.value?.active ? drag.value.nodeId : null))
+const searchOpen = ref(false)
+const searchQuery = ref('')
+const searchInputRef = ref<HTMLInputElement | null>(null)
+const activeMatchIndex = ref(-1)
+
+const rows = computed(() =>
+  flattenOutline(docStore.doc.root, {
+    query: searchQuery.value,
+    markerLabel: (marker) => markerLabel(marker, t),
+  }),
+)
+const matchedRows = computed(() =>
+  rows.value
+    .map((row, index) => ({ row, index }))
+    .filter((item) => item.row.matched),
+)
+const activeMatchId = computed(
+  () => matchedRows.value[activeMatchIndex.value]?.row.id ?? null,
+)
+
+const virtualizer = useVirtualizer(
+  computed(() => ({
+    count: rows.value.length,
+    getScrollElement: () => scrollRef.value,
+    estimateSize: () => 28,
+    overscan: 12,
+  })),
+)
+const virtualItems = computed(() => virtualizer.value.getVirtualItems())
+const totalSize = computed(() => virtualizer.value.getTotalSize())
+
+function measureRow(element: Element | { $el?: Element } | null) {
+  const target = element instanceof Element ? element : element?.$el
+  if (target instanceof HTMLElement) virtualizer.value.measureElement(target)
+}
+
+function openSearch() {
+  searchOpen.value = true
+  nextTick(() => searchInputRef.value?.focus())
+}
+
+function closeSearch() {
+  searchOpen.value = false
+  searchQuery.value = ''
+  activeMatchIndex.value = -1
+}
+
+function jumpMatch(direction: 1 | -1) {
+  const matches = matchedRows.value
+  if (matches.length === 0) return
+
+  const next =
+    activeMatchIndex.value < 0
+      ? direction > 0
+        ? 0
+        : matches.length - 1
+      : (activeMatchIndex.value + direction + matches.length) % matches.length
+  activeMatchIndex.value = next
+
+  const target = matches[next]
+  docStore.revealNode(target.row.id)
+  docStore.select(target.row.id)
+  nextTick(() => virtualizer.value.scrollToIndex(target.index, { align: 'center' }))
+}
+
+function onSearchKeydown(event: KeyboardEvent) {
+  if (event.isComposing) return
+
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    closeSearch()
+  } else if (event.key === 'Enter') {
+    event.preventDefault()
+    event.stopPropagation()
+    jumpMatch(event.shiftKey ? -1 : 1)
+  }
+}
+
+watch(searchQuery, () => {
+  activeMatchIndex.value = -1
+})
+
+watch(
+  () => docStore.selectedNodeId,
+  (id) => {
+    if (!id) return
+    const index = rows.value.findIndex((row) => row.id === id)
+    if (index >= 0) {
+      nextTick(() => virtualizer.value.scrollToIndex(index, { align: 'auto' }))
+    }
+  },
+)
 
 const contextMenuStyle = computed(() => ({
   left: `${contextMenu.value?.x ?? 0}px`,
   top: `${contextMenu.value?.y ?? 0}px`,
 }))
+
+function onRowSelect(id: string, event: MouseEvent) {
+  if (suppressRowClick.value) return
+
+  const order = rows.value.map((row) => row.id)
+  if (event.shiftKey) docStore.selectRangeTo(id, order)
+  else if (event.ctrlKey || event.metaKey) docStore.toggleSelection(id)
+  else docStore.select(id)
+}
+
+function onRowEdit(id: string) {
+  docStore.startEditing(id, 'outline')
+}
+
+function onRowToggle(id: string) {
+  docStore.toggle(id)
+}
 
 const contextMenuItems = computed<ContextMenuItem[]>(() => {
   const state = contextMenu.value
@@ -105,6 +229,8 @@ const contextMenuItems = computed<ContextMenuItem[]>(() => {
     docStore.move(node.id, target.newParentId, target.index)
     docStore.select(node.id)
   }
+
+  const canModifySelection = docStore.selectedNodeIds.some((id) => id !== doc.root.id)
 
   return [
     {
@@ -130,15 +256,15 @@ const contextMenuItems = computed<ContextMenuItem[]>(() => {
       id: 'copy',
       label: t('context.copy'),
       icon: Copy,
-      disabled: isRoot,
-      action: () => clipboard.copy(node.id),
+      disabled: !canModifySelection,
+      action: () => clipboard.copy(),
     },
     {
       id: 'cut',
       label: t('context.cut'),
       icon: Scissors,
-      disabled: isRoot,
-      action: () => clipboard.cut(node.id),
+      disabled: !canModifySelection,
+      action: () => clipboard.cut(),
     },
     {
       id: 'paste',
@@ -151,13 +277,14 @@ const contextMenuItems = computed<ContextMenuItem[]>(() => {
       id: 'duplicate',
       label: t('context.duplicate'),
       icon: CopyPlus,
-      disabled: isRoot,
-      action: () => clipboard.duplicate(node.id),
+      disabled: !canModifySelection,
+      action: () => clipboard.duplicate(),
     },
     {
       id: 'notes',
       label: t('context.notes'),
       icon: StickyNote,
+      disabled: docStore.hasMultiSelection,
       action: () => {
         docStore.select(node.id)
         uiStore.openNotes()
@@ -168,7 +295,6 @@ const contextMenuItems = computed<ContextMenuItem[]>(() => {
       label: t('context.markers'),
       icon: Tags,
       action: () => {
-        docStore.select(node.id)
         uiStore.openMarkers()
       },
     },
@@ -213,7 +339,7 @@ const contextMenuItems = computed<ContextMenuItem[]>(() => {
       icon: Trash2,
       disabled: isRoot,
       danger: true,
-      action: () => docStore.remove(node.id),
+      action: () => docStore.removeSelected(),
     },
   ]
 })
@@ -290,8 +416,14 @@ function onPointerDown(event: PointerEvent) {
   const nodeId = row?.dataset.outlineNode
   if (!nodeId || nodeId === docStore.doc.root.id) return
 
+  const selected = docStore.selectedNodeIds
+  const topLevel = topLevelSelection(docStore.doc.root, selected)
+  const nodeIds = topLevel.includes(nodeId) && topLevel.length > 1 ? topLevel : [nodeId]
+  if (!selected.includes(nodeId) || !topLevel.includes(nodeId)) docStore.select(nodeId)
+
   drag.value = {
     nodeId,
+    nodeIds,
     startX: event.clientX,
     startY: event.clientY,
     active: false,
@@ -313,6 +445,13 @@ function onPointerMove(event: PointerEvent) {
     state.active = true
   }
 
+  const container = scrollRef.value
+  if (container) {
+    const rect = container.getBoundingClientRect()
+    if (event.clientY < rect.top + 24) container.scrollTop -= 12
+    else if (event.clientY > rect.bottom - 24) container.scrollTop += 12
+  }
+
   state.hint = resolveHint(state.nodeId, event.clientX, event.clientY)
 }
 
@@ -322,8 +461,15 @@ function onPointerUp() {
 
   const hint = state.hint
   if (state.active && hint) {
-    docStore.move(state.nodeId, hint.newParentId, hint.index)
-    docStore.select(state.nodeId)
+    docStore.moveMany(state.nodeIds, hint.newParentId, hint.index)
+    docStore.selectMany(state.nodeIds, state.nodeId)
+  }
+
+  if (state.active) {
+    suppressRowClick.value = true
+    setTimeout(() => {
+      suppressRowClick.value = false
+    }, 0)
   }
 
   stopDragging()
@@ -350,7 +496,7 @@ function onContextMenu(event: MouseEvent) {
 }
 
 function openContextMenu(nodeId: string, event: MouseEvent) {
-  docStore.select(nodeId)
+  if (!docStore.selectedNodeIds.includes(nodeId)) docStore.select(nodeId)
   contextMenu.value = { nodeId, x: event.clientX, y: event.clientY }
 
   nextTick(() => {
@@ -490,15 +636,75 @@ onBeforeUnmount(() => {
       <h2 class="text-xs font-semibold tracking-wide text-muted-foreground">
         {{ t('outline.title') }}
       </h2>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        :aria-label="t('inspector.close')"
-        :title="t('app.outline')"
-        @click="uiStore.toggleOutline()"
+      <div class="flex items-center gap-0.5">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          :aria-label="t('canvas.expandAll')"
+          :title="t('canvas.expandAll')"
+          @click="docStore.setCollapsedAll(false)"
+        >
+          <ChevronsUpDown />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          :aria-label="t('canvas.collapseAll')"
+          :title="t('canvas.collapseAll')"
+          @click="docStore.setCollapsedAll(true)"
+        >
+          <ChevronsDownUp />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          :class="{ 'bg-accent text-accent-foreground': searchOpen }"
+          :aria-label="t('outline.search')"
+          :title="t('outline.search')"
+          data-outline-search-toggle
+          @click="searchOpen ? closeSearch() : openSearch()"
+        >
+          <Search />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          :aria-label="t('inspector.close')"
+          :title="t('app.outline')"
+          @click="uiStore.toggleOutline()"
+        >
+          <X />
+        </Button>
+      </div>
+    </div>
+
+    <div
+      v-if="searchOpen"
+      class="flex shrink-0 items-center gap-1 border-b border-border p-1.5"
+    >
+      <Search class="ml-1 size-3.5 shrink-0 text-muted-foreground" />
+      <input
+        ref="searchInputRef"
+        v-model="searchQuery"
+        type="text"
+        class="h-7 min-w-0 flex-1 border-0 bg-transparent px-1 text-xs outline-none"
+        :placeholder="t('outline.searchPlaceholder')"
+        :aria-label="t('outline.search')"
+        spellcheck="false"
+        data-outline-search
+        @keydown="onSearchKeydown"
+      />
+      <span v-if="matchedRows.length > 0" class="shrink-0 text-[10px] text-muted-foreground">
+        {{ activeMatchIndex >= 0 ? activeMatchIndex + 1 : 0 }}/{{ matchedRows.length }}
+      </span>
+      <button
+        type="button"
+        class="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
+        :aria-label="t('app.close')"
+        @click="closeSearch"
       >
-        <X />
-      </Button>
+        <X class="size-3.5" />
+      </button>
     </div>
 
     <div
@@ -508,10 +714,36 @@ onBeforeUnmount(() => {
       @contextmenu="onContextMenu"
       @scroll="closeContextMenu"
     >
-      <p v-if="!docStore.doc.root" class="px-2 py-4 text-xs text-muted-foreground">
-        {{ t('outline.empty') }}
+      <p
+        v-if="rows.length === 0"
+        class="px-2 py-4 text-xs text-muted-foreground"
+        data-outline-empty
+      >
+        {{ searchQuery.trim() ? t('outline.noResults') : t('outline.empty') }}
       </p>
-      <OutlineNode v-else :node="docStore.doc.root" :depth="0" :dragging-id="draggingId" />
+      <div v-else :style="{ height: `${totalSize}px`, position: 'relative' }">
+        <div
+          v-for="item in virtualItems"
+          :key="item.index"
+          :ref="measureRow"
+          :data-index="item.index"
+          class="absolute top-0 left-0 w-full"
+          :style="{ transform: `translateY(${item.start}px)` }"
+        >
+          <OutlineRow
+            v-if="rows[item.index]"
+            :row="rows[item.index]"
+            :selected="docStore.selectedNodeIds.includes(rows[item.index].id)"
+            :primary="docStore.selectedNodeId === rows[item.index].id"
+            :active-match="activeMatchId === rows[item.index].id"
+            :dragging="draggingId === rows[item.index].id"
+            @select="onRowSelect"
+            @edit="onRowEdit"
+            @toggle="onRowToggle"
+            @contextmenu="openContextMenu"
+          />
+        </div>
+      </div>
 
       <div
         v-if="drag?.hint"

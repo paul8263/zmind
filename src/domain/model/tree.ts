@@ -53,3 +53,35 @@ export function findAncestorIds(root: TopicNode, id: string): string[] {
 
   return walk(root) ? path.reverse() : []
 }
+
+/** Visible ids in tree pre-order. Collapsed descendants are excluded. */
+export function visibleTopicIds(root: TopicNode): string[] {
+  const ids: string[] = []
+
+  const walk = (node: TopicNode) => {
+    ids.push(node.id)
+    if (node.collapsed) return
+    for (const child of node.children) walk(child)
+  }
+
+  walk(root)
+  return ids
+}
+
+/** Keeps the outermost selected nodes, preserving order. */
+export function topLevelSelection(root: TopicNode, ids: string[]): string[] {
+  const selected = new Set(ids)
+
+  return ids.filter((id) => {
+    if (!selected.has(id)) return false
+    if (!findNode(root, id)) return false
+
+    let parent = findParent(root, id)
+    while (parent) {
+      if (selected.has(parent.id)) return false
+      parent = findParent(root, parent.id)
+    }
+
+    return true
+  })
+}

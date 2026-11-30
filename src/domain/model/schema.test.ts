@@ -36,7 +36,7 @@ describe('mind map workbook schema', () => {
 
     const workbook = parseWorkbook(legacy)
 
-    expect(workbook.schemaVersion).toBe(2)
+    expect(workbook.schemaVersion).toBe(3)
     expect(workbook.title).toBe(sheet.title)
     expect(workbook.sheets).toHaveLength(1)
     expect(workbook.sheets[0]).toEqual(sheet)
@@ -67,6 +67,31 @@ describe('mind map workbook schema', () => {
 
     expect(parsed.sheets[0].root.notes).toBe('line one\nline two')
     expect(parsed.sheets[0].root.hyperlink).toBe('https://example.com')
+  })
+
+  it('migrates v2 boundaries and summaries to nodeIds', () => {
+    const workbook = createBlankWorkbook()
+    const v2 = {
+      ...workbook,
+      schemaVersion: 2,
+      sheets: [
+        {
+          ...workbook.sheets[0],
+          boundaries: [{ id: 'b1', nodeId: 'n1', label: 'Group' }],
+          summaries: [{ id: 's1', nodeId: 'n1', title: 'Summary' }],
+        },
+      ],
+    }
+
+    const parsed = parseWorkbook(v2)
+
+    expect(parsed.schemaVersion).toBe(3)
+    expect(parsed.sheets[0].boundaries).toEqual([
+      { id: 'b1', nodeIds: ['n1'], label: 'Group' },
+    ])
+    expect(parsed.sheets[0].summaries).toEqual([
+      { id: 's1', nodeIds: ['n1'], title: 'Summary' },
+    ])
   })
 
   it('rejects markers with unknown colors', () => {

@@ -4,9 +4,17 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createBlankSheet, createWorkbookFromSheet } from '@/domain/model/document'
+import {
+  createWorkbookPackage,
+  parseRecoveryPackage,
+  parseWorkbookPackage,
+} from '@/domain/model/package'
+import type { MindMapWorkbook } from '@/domain/model/types'
+import { toArrayBuffer } from '@/lib/bytes'
 import * as bridge from '@/lib/fileBridge'
 
 import { useDocumentStore } from './document'
+import { useAssetStore } from './assets'
 import { useFileStore } from './file'
 
 vi.mock('@/lib/fileBridge', () => ({
@@ -20,6 +28,7 @@ vi.mock('@/lib/fileBridge', () => ({
   clearRecovery: vi.fn(),
   takePendingOpenFile: vi.fn(),
   setMenuLocale: vi.fn(),
+  setRecentFiles: vi.fn(),
 }))
 
 const mocked = {
@@ -32,6 +41,15 @@ const mocked = {
   writeRecovery: vi.mocked(bridge.writeRecovery),
   clearRecovery: vi.mocked(bridge.clearRecovery),
   takePendingOpenFile: vi.mocked(bridge.takePendingOpenFile),
+  setRecentFiles: vi.mocked(bridge.setRecentFiles),
+}
+
+function textBuffer(text: string): ArrayBuffer {
+  return toArrayBuffer(new TextEncoder().encode(text))
+}
+
+function workbookBuffer(workbook: MindMapWorkbook): ArrayBuffer {
+  return toArrayBuffer(createWorkbookPackage(workbook, {}))
 }
 
 describe('file store', () => {
@@ -41,7 +59,7 @@ describe('file store', () => {
     mocked.isDesktop.mockReturnValue(true)
     mocked.openFileDialog.mockResolvedValue(null)
     mocked.saveFileDialog.mockResolvedValue(null)
-    mocked.readDocumentFile.mockResolvedValue('')
+    mocked.readDocumentFile.mockResolvedValue(new ArrayBuffer(0))
     mocked.writeDocumentFile.mockResolvedValue(undefined)
     mocked.readRecovery.mockResolvedValue(null)
     mocked.writeRecovery.mockResolvedValue(undefined)
@@ -93,10 +111,8 @@ describe('file store', () => {
 
     await expect(fileStore.save()).resolves.toBe(true)
 
-    expect(mocked.writeDocumentFile).toHaveBeenCalledWith(
-      'C:\\maps\\saved.zmind',
-      expect.stringContaining('"changed"'),
-    )
+    const bytes = mocked.writeDocumentFile.mock.calls[0][1] as Uint8Array
+    expect(parseWorkbookPackage(bytes)?.workbook.sheets[0].root.title).toBe('changed')
     expect(fileStore.isDirty).toBe(false)
     expect(mocked.clearRecovery).toHaveBeenCalled()
   })
@@ -112,7 +128,7 @@ describe('file store', () => {
 
     expect(mocked.writeDocumentFile).toHaveBeenCalledWith(
       'C:\\maps\\new-map.zmind',
-      expect.any(String),
+      expect.any(Uint8Array),
     )
     expect(fileStore.path).toBe('C:\\maps\\new-map.zmind')
   })
@@ -121,12 +137,14 @@ describe('file store', () => {
     const fileStore = useFileStore()
     const doc = createBlankSheet('Loaded map')
 
-    mocked.readDocumentFile.mockResolvedValueOnce(JSON.stringify(createWorkbookFromSheet(doc)))
+    mocked.readDocumentFile.mockResolvedValueOnce(
+      workbookBuffer(createWorkbookFromSheet(doc)),
+    )
     await expect(fileStore.openPathNow('C:\\maps\\loaded.zmind')).resolves.toBe(true)
     expect(fileStore.displayName).toBe('loaded')
     expect(fileStore.recentFiles[0]?.name).toBe('loaded')
 
-    mocked.readDocumentFile.mockResolvedValueOnce('not json')
+    mocked.readDocumentFile.mockResolvedValueOnce(textBuffer('not json'))
     await expect(fileStore.openPathNow('C:\\maps\\bad.zmind')).resolves.toBe(false)
     expect(fileStore.errorKey).toBe('file.errorInvalid')
   })
@@ -245,9 +263,11 @@ describe('file store', () => {
     await fileStore.writeRecoverySnapshot()
 
     expect(mocked.writeRecovery).toHaveBeenCalledTimes(1)
-    const payload = JSON.parse(mocked.writeRecovery.mock.calls[0][0])
-    expect(payload.workbook.sheets[0].root.title).toBe('changed')
-    expect(typeof payload.savedAt).toBe('string')
+    const payload = parseRecoveryPackage(
+      mocked.writeRecovery.mock.calls[0][0] as Uint8Array,
+    )
+    expect(payload?.workbook.sheets[0].root.title).toBe('changed')
+    expect(typeof payload?.recovery.savedAt).toBe('string')
   })
 
   it('migrates a version 1 file when opening it', async () => {
@@ -255,7 +275,9 @@ describe('file store', () => {
     const docStore = useDocumentStore()
     const sheet = createBlankSheet('Legacy map')
 
-    mocked.readDocumentFile.mockResolvedValueOnce(JSON.stringify({ schemaVersion: 1, ...sheet }))
+    mocked.readDocumentFile.mockResolvedValueOnce(
+      textBuffer(JSON.stringify({ schemaVersion: 1, ...sheet })),
+    )
 
     await expect(fileStore.openPathNow('C:\\maps\\legacy.zmind')).resolves.toBe(true)
 
@@ -273,10 +295,12 @@ describe('file store', () => {
 
     await expect(fileStore.save()).resolves.toBe(true)
 
-    const written = JSON.parse(mocked.writeDocumentFile.mock.calls[0][1])
-    expect(written.schemaVersion).toBe(2)
-    expect(written.sheets).toHaveLength(2)
-    expect(written.sheets[1].title).toBe('Second')
+    const written = parseWorkbookPackage(
+      mocked.writeDocumentFile.mock.calls[0][1] as Uint8Array,
+    )?.workbook
+    expect(written?.schemaVersion).toBe(3)
+    expect(written?.sheets).toHaveLength(2)
+    expect(written?.sheets[1].title).toBe('Second')
   })
 
   it('does not mark the workbook dirty when only switching sheets', () => {
@@ -298,10 +322,10 @@ describe('file store', () => {
     const docStore = useDocumentStore()
     const legacy = { schemaVersion: 1, ...createBlankSheet('Legacy map') }
 
-    mocked.readDocumentFile.mockResolvedValueOnce(JSON.stringify(legacy))
+    mocked.readDocumentFile.mockResolvedValueOnce(textBuffer(JSON.stringify(legacy)))
     await expect(fileStore.openPathNow('C:\\maps\\legacy.zmind')).resolves.toBe(true)
 
-    expect(docStore.workbook.schemaVersion).toBe(2)
+    expect(docStore.workbook.schemaVersion).toBe(3)
     expect(docStore.sheets).toHaveLength(1)
     expect(docStore.doc.title).toBe('Legacy map')
   })
@@ -320,11 +344,13 @@ describe('file store', () => {
 
     await expect(fileStore.save()).resolves.toBe(true)
 
-    const contents = JSON.parse(mocked.writeDocumentFile.mock.calls[0][1])
-    expect(contents.schemaVersion).toBe(2)
-    expect(contents.sheets).toHaveLength(2)
-    expect(contents.sheets[1].title).toBe('Plan')
-    expect(contents.activeSheetId).toBe(secondId)
+    const contents = parseWorkbookPackage(
+      mocked.writeDocumentFile.mock.calls[0][1] as Uint8Array,
+    )?.workbook
+    expect(contents?.schemaVersion).toBe(3)
+    expect(contents?.sheets).toHaveLength(2)
+    expect(contents?.sheets[1].title).toBe('Plan')
+    expect(contents?.activeSheetId).toBe(secondId)
   })
 
   it('does not mark the file dirty when switching sheets', () => {
@@ -354,5 +380,26 @@ describe('file store', () => {
     fileStore.addRecent('C:\\maps\\5.zmind')
     expect(fileStore.recentFiles).toHaveLength(8)
     expect(fileStore.recentFiles[0]?.name).toBe('5')
+  })
+
+  it('saves and restores image assets through the document package', async () => {
+    const fileStore = useFileStore()
+    const assets = useAssetStore()
+    const src = await assets.add(new Uint8Array([1, 2, 3]), 'image/png')
+    const workbook = createWorkbookFromSheet(createBlankSheet('Image map'))
+    workbook.sheets[0].root.image = { src, width: 10, height: 10 }
+
+    fileStore.loadWorkbook(workbook, 'C:\\maps\\image.zmind')
+    await expect(fileStore.save()).resolves.toBe(true)
+
+    const bytes = mocked.writeDocumentFile.mock.calls[0][1] as Uint8Array
+    const saved = parseWorkbookPackage(bytes)
+    expect(saved?.workbook.sheets[0].root.image?.src).toBe(src)
+    expect(Array.from(saved?.assets[src] ?? [])).toEqual([1, 2, 3])
+
+    assets.clear()
+    mocked.readDocumentFile.mockResolvedValueOnce(toArrayBuffer(bytes))
+    await expect(fileStore.openPathNow('C:\\maps\\image.zmind')).resolves.toBe(true)
+    expect(assets.resolve(src)).not.toBe('')
   })
 })

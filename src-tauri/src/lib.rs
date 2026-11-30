@@ -3,10 +3,21 @@ mod file_io;
 use std::path::Path;
 use std::sync::Mutex;
 
+use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{Emitter, Manager, Runtime};
 
 struct PendingOpenFile(Mutex<Option<String>>);
+struct RecentFiles(Mutex<Vec<String>>);
+struct MenuLocale(Mutex<String>);
+
+fn file_stem(path: &str) -> String {
+    Path::new(path)
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .unwrap_or(path)
+        .replace('&', "&&")
+}
 
 fn find_zmind_arg<I>(args: I) -> Option<String>
 where
@@ -61,7 +72,12 @@ fn system_menu_locale() -> &'static str {
     menu_locale_for(&system_ui_locale())
 }
 
-fn build_menu<R: Runtime>(app: &tauri::AppHandle<R>, locale: &str) -> tauri::Result<Menu<R>> {    let english = locale == "en";
+fn build_menu<R: Runtime>(
+    app: &tauri::AppHandle<R>,
+    locale: &str,
+    recent: &[String],
+) -> tauri::Result<Menu<R>> {
+    let english = locale == "en";
     let file_label = if english { "File" } else { "文件" };
     let new_label = if english { "New" } else { "新建" };
     let open_label = if english { "Open…" } else { "打开…" };
@@ -77,6 +93,9 @@ fn build_menu<R: Runtime>(app: &tauri::AppHandle<R>, locale: &str) -> tauri::Res
     let duplicate_label = if english { "Duplicate" } else { "创建副本" };
     let find_label = if english { "Find…" } else { "查找…" };
     let replace_label = if english { "Replace…" } else { "替换…" };
+    let recent_label = if english { "Recent Files" } else { "最近文件" };
+    let no_recent_label = if english { "No recent files" } else { "暂无最近文件" };
+    let clear_recent_label = if english { "Clear Recent Files" } else { "清除最近文件" };
     let help_label = if english { "Help" } else { "帮助" };
     let quick_start_label = if english { "Quick Start" } else { "快速入门" };
     let about_label = if english { "About Zmind" } else { "关于 Zmind" };
@@ -114,6 +133,36 @@ fn build_menu<R: Runtime>(app: &tauri::AppHandle<R>, locale: &str) -> tauri::Res
         MenuItem::with_id(app, "quick-start", quick_start_label, true, None::<&str>)?;
     let about_item = MenuItem::with_id(app, "about", about_label, true, None::<&str>)?;
 
+    let recent_menu = Submenu::new(app, recent_label, true)?;
+    if recent.is_empty() {
+        recent_menu.append(&MenuItem::with_id(
+            app,
+            "recent-empty",
+            no_recent_label,
+            false,
+            None::<&str>,
+        )?)?;
+    } else {
+        for (index, path) in recent.iter().take(8).enumerate() {
+            let label = format!("{}. {}", index + 1, file_stem(path));
+            recent_menu.append(&MenuItem::with_id(
+                app,
+                format!("recent-{index}"),
+                label.as_str(),
+                true,
+                None::<&str>,
+            )?)?;
+        }
+    }
+    recent_menu.append(&PredefinedMenuItem::separator(app)?)?;
+    recent_menu.append(&MenuItem::with_id(
+        app,
+        "recent-clear",
+        clear_recent_label,
+        true,
+        None::<&str>,
+    )?)?;
+
     let file_menu = Submenu::with_items(
         app,
         file_label,
@@ -123,6 +172,7 @@ fn build_menu<R: Runtime>(app: &tauri::AppHandle<R>, locale: &str) -> tauri::Res
             &open_item,
             &save_item,
             &save_as_item,
+            &recent_menu,
             &file_separator,
             &exit_item,
         ],
@@ -155,13 +205,30 @@ fn build_menu<R: Runtime>(app: &tauri::AppHandle<R>, locale: &str) -> tauri::Res
 }
 
 #[tauri::command]
-fn read_document(path: String) -> Result<String, String> {
-    file_io::read_document(&path)
+fn read_document(path: String) -> Result<Response, String> {
+    Ok(Response::new(file_io::read_document_bytes(&path)?))
 }
 
 #[tauri::command]
-fn write_document(path: String, contents: String) -> Result<(), String> {
-    file_io::write_document(&path, &contents)
+fn write_document(request: Request<'_>) -> Result<(), String> {
+    let path = request
+        .headers()
+        .get("x-zmind-path")
+        .and_then(|value| value.to_str().ok())
+        .ok_or_else(|| "Missing document path".to_string())?;
+    let path = percent_encoding::percent_decode_str(path)
+        .decode_utf8()
+        .map_err(|_| "Invalid document path".to_string())?;
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Expected a binary document payload".to_string());
+    };
+
+    file_io::write_document_bytes(&path, bytes)
+}
+
+#[tauri::command]
+fn read_binary_file(path: String) -> Result<Response, String> {
+    Ok(Response::new(file_io::read_binary_file_bytes(&path)?))
 }
 
 #[tauri::command]
@@ -178,6 +245,14 @@ fn write_export(path: String, contents: Vec<u8>) -> Result<(), String> {
 fn read_recovery(app: tauri::AppHandle) -> Result<Option<String>, String> {
     let data_dir = file_io::app_data_dir(&app)?;
     file_io::read_recovery_from(&data_dir)
+}
+
+#[tauri::command]
+fn recovery_path(app: tauri::AppHandle) -> Result<String, String> {
+    let data_dir = file_io::app_data_dir(&app)?;
+    Ok(file_io::recovery_archive_path(&data_dir)
+        .to_string_lossy()
+        .into_owned())
 }
 
 #[tauri::command]
@@ -199,7 +274,34 @@ fn take_pending_open_file(state: tauri::State<'_, PendingOpenFile>) -> Option<St
 
 #[tauri::command]
 fn set_menu_locale(app: tauri::AppHandle, locale: String) -> Result<(), String> {
-    let menu = build_menu(&app, &locale).map_err(|error| error.to_string())?;
+    let recent = app
+        .state::<RecentFiles>()
+        .0
+        .lock()
+        .map(|items| items.clone())
+        .unwrap_or_default();
+    if let Ok(mut current) = app.state::<MenuLocale>().0.lock() {
+        *current = locale.clone();
+    }
+    let menu = build_menu(&app, &locale, &recent).map_err(|error| error.to_string())?;
+    app.set_menu(menu).map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+fn set_recent_files(app: tauri::AppHandle, paths: Vec<String>) -> Result<(), String> {
+    let recent: Vec<String> = paths.into_iter().take(8).collect();
+    if let Ok(mut current) = app.state::<RecentFiles>().0.lock() {
+        *current = recent.clone();
+    }
+
+    let locale = app
+        .state::<MenuLocale>()
+        .0
+        .lock()
+        .map(|value| value.clone())
+        .unwrap_or_else(|_| "en".to_string());
+    let menu = build_menu(&app, &locale, &recent).map_err(|error| error.to_string())?;
     app.set_menu(menu).map_err(|error| error.to_string())?;
     Ok(())
 }
@@ -217,24 +319,48 @@ pub fn run() {
         .setup(|app| {
             let pending = find_zmind_arg(std::env::args());
             app.manage(PendingOpenFile(Mutex::new(pending)));
+            app.manage(RecentFiles(Mutex::new(Vec::new())));
+            app.manage(MenuLocale(Mutex::new(system_menu_locale().to_string())));
 
-            let menu = build_menu(app.handle(), system_menu_locale())?;
+            let menu = build_menu(app.handle(), system_menu_locale(), &[])?;
             app.handle().set_menu(menu)?;
             Ok(())
         })
         .on_menu_event(|app, event| {
-            let _ = app.emit("menu-action", event.id().as_ref().to_string());
+            let id = event.id().as_ref();
+            if let Some(index) = id
+                .strip_prefix("recent-")
+                .and_then(|value| value.parse::<usize>().ok())
+            {
+                let path = app
+                    .state::<RecentFiles>()
+                    .0
+                    .lock()
+                    .ok()
+                    .and_then(|items| items.get(index).cloned());
+                if let Some(path) = path {
+                    let _ = app.emit("open-file", path);
+                }
+                return;
+            }
+            if id == "recent-empty" {
+                return;
+            }
+            let _ = app.emit("menu-action", id.to_string());
         })
         .invoke_handler(tauri::generate_handler![
             read_document,
             write_document,
+            read_binary_file,
             read_import_file,
             write_export,
             read_recovery,
+            recovery_path,
             write_recovery,
             clear_recovery,
             take_pending_open_file,
-            set_menu_locale
+            set_menu_locale,
+            set_recent_files
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

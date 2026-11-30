@@ -23,6 +23,7 @@ vi.mock('@/lib/fileBridge', () => ({
   clearRecovery: vi.fn(),
   takePendingOpenFile: vi.fn(),
   setMenuLocale: vi.fn(),
+  setRecentFiles: vi.fn(),
 }))
 
 const mocked = {
@@ -58,7 +59,7 @@ describe('export store', () => {
     mocked.isDesktop.mockReturnValue(true)
     mocked.openFileDialog.mockResolvedValue(null)
     mocked.saveFileDialog.mockResolvedValue(null)
-    mocked.readDocumentFile.mockResolvedValue('')
+    mocked.readDocumentFile.mockResolvedValue(new ArrayBuffer(0))
     mocked.writeDocumentFile.mockResolvedValue(undefined)
     mocked.readImportFile.mockResolvedValue('')
     mocked.writeExportFile.mockResolvedValue(undefined)
