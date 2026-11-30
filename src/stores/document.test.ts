@@ -339,3 +339,121 @@ describe('document markers', () => {
     expect(store.doc.root.markers).toEqual([{ type: 'progress', value: '50' }])
   })
 })
+
+describe('relationship path editing', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  function createRelationship(store: ReturnType<typeof useDocumentStore>) {
+    store.mutate((draft) => {
+      draft.root.children = []
+    })
+    store.select(store.doc.root.id)
+    store.addChildTo()
+    const childId = store.selectedNodeId as string
+    return store.addRelationship(store.doc.root.id, childId) as string
+  }
+
+  it('stores anchors and controls with one undo step per drag', () => {
+    const store = useDocumentStore()
+    const relationshipId = createRelationship(store)
+    const historyBefore = store.historyFor(store.activeSheetId).undo.length
+
+    store.setRelationshipAnchor(
+      relationshipId,
+      'from',
+      { side: 'top', position: 0.25 },
+      { mergeKey: 'drag-anchor' },
+    )
+    store.setRelationshipAnchor(
+      relationshipId,
+      'from',
+      { side: 'top', position: 0.75 },
+      { mergeKey: 'drag-anchor' },
+    )
+    store.setRelationshipControl(
+      relationshipId,
+      'from',
+      { dx: 40, dy: -20 },
+      { mergeKey: 'drag-control' },
+    )
+
+    const relationship = store.doc.relationships.find((item) => item.id === relationshipId)
+    expect(relationship?.anchors?.from).toEqual({ side: 'top', position: 0.75 })
+    expect(relationship?.controls?.from).toEqual({ dx: 40, dy: -20 })
+    expect(store.historyFor(store.activeSheetId).undo.length).toBe(historyBefore + 2)
+
+    store.undo()
+    expect(
+      store.doc.relationships.find((item) => item.id === relationshipId)?.controls?.from,
+    ).toBeUndefined()
+    expect(
+      store.doc.relationships.find((item) => item.id === relationshipId)?.anchors?.from,
+    ).toEqual({ side: 'top', position: 0.75 })
+
+    store.undo()
+    expect(
+      store.doc.relationships.find((item) => item.id === relationshipId)?.anchors?.from,
+    ).toBeUndefined()
+  })
+
+  it('switches line types and resets custom paths', () => {
+    const store = useDocumentStore()
+    const relationshipId = createRelationship(store)
+
+    store.setRelationshipLineType(relationshipId, 'bezier')
+    store.setRelationshipAnchor(relationshipId, 'to', { side: 'bottom', position: 0.5 })
+    store.setRelationshipControl(relationshipId, 'to', { dx: 20, dy: 30 })
+
+    expect(
+      store.doc.relationships.find((item) => item.id === relationshipId)?.style?.line,
+    ).toBe('bezier')
+
+    store.resetRelationshipPath(relationshipId)
+
+    const relationship = store.doc.relationships.find((item) => item.id === relationshipId)
+    expect(relationship?.anchors).toBeUndefined()
+    expect(relationship?.controls).toBeUndefined()
+    expect(relationship?.style?.line).toBe('bezier')
+  })
+
+  it('updates both orthogonal controls in one mutation', () => {
+    const store = useDocumentStore()
+    const relationshipId = createRelationship(store)
+
+    store.setRelationshipControls(
+      relationshipId,
+      {
+        from: { dx: 40, dy: 0 },
+        to: { dx: -40, dy: 0 },
+      },
+      { mergeKey: 'orthogonal-drag' },
+    )
+
+    const relationship = store.doc.relationships.find((item) => item.id === relationshipId)
+    expect(relationship?.controls).toEqual({
+      from: { dx: 40, dy: 0 },
+      to: { dx: -40, dy: 0 },
+    })
+
+    store.undo()
+    expect(
+      store.doc.relationships.find((item) => item.id === relationshipId)?.controls,
+    ).toBeUndefined()
+  })
+
+  it('removes relationship anchors when both endpoints are reset', () => {
+    const store = useDocumentStore()
+    const relationshipId = createRelationship(store)
+
+    store.setRelationshipAnchor(relationshipId, 'from', { side: 'right', position: 0.5 })
+    store.setRelationshipAnchor(relationshipId, 'to', { side: 'left', position: 0.5 })
+    store.setRelationshipAnchor(relationshipId, 'from', null)
+    store.setRelationshipAnchor(relationshipId, 'to', null)
+
+    expect(
+      store.doc.relationships.find((item) => item.id === relationshipId)?.anchors,
+    ).toBeUndefined()
+  })
+})

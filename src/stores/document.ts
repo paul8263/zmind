@@ -51,6 +51,9 @@ import type {
   MindMapWorkbook,
   NodeStyle,
   Relationship,
+  RelationshipAnchor,
+  RelationshipControlOffset,
+  RelationshipLineType,
   Structure,
   Summary,
   TopicNode,
@@ -962,6 +965,95 @@ export const useDocumentStore = defineStore('document', {
     },
     removeRelationship(id: string) {
       this.removeEntity('relationship', id)
+    },
+    setRelationshipAnchor(
+      id: string,
+      endpoint: 'from' | 'to',
+      anchor: RelationshipAnchor | null,
+      options: MutateOptions = {},
+    ) {
+      return this.mutate((draft) => {
+        const relationship = draft.relationships.find((item) => item.id === id)
+        if (!relationship) return
+
+        if (!anchor) {
+          if (!relationship.anchors) return
+          delete relationship.anchors[endpoint]
+          if (!relationship.anchors.from && !relationship.anchors.to) {
+            delete relationship.anchors
+          }
+          return
+        }
+
+        relationship.anchors = {
+          ...(relationship.anchors ?? {}),
+          [endpoint]: {
+            side: anchor.side,
+            position: Math.max(0, Math.min(1, anchor.position)),
+          },
+        }
+      }, options)
+    },
+    setRelationshipControl(
+      id: string,
+      endpoint: 'from' | 'to',
+      control: RelationshipControlOffset | null,
+      options: MutateOptions = {},
+    ) {
+      return this.mutate((draft) => {
+        const relationship = draft.relationships.find((item) => item.id === id)
+        if (!relationship) return
+
+        if (!control) {
+          if (!relationship.controls) return
+          delete relationship.controls[endpoint]
+          if (!relationship.controls.from && !relationship.controls.to) {
+            delete relationship.controls
+          }
+          return
+        }
+
+        relationship.controls = {
+          ...(relationship.controls ?? {}),
+          [endpoint]: { dx: control.dx, dy: control.dy },
+        }
+      }, options)
+    },
+    setRelationshipControls(
+      id: string,
+      controls: Relationship['controls'] | null,
+      options: MutateOptions = {},
+    ) {
+      return this.mutate((draft) => {
+        const relationship = draft.relationships.find((item) => item.id === id)
+        if (!relationship) return
+
+        if (!controls) {
+          delete relationship.controls
+          return
+        }
+
+        const next: NonNullable<Relationship['controls']> = {}
+        if (controls.from) {
+          next.from = { dx: controls.from.dx, dy: controls.from.dy }
+        }
+        if (controls.to) {
+          next.to = { dx: controls.to.dx, dy: controls.to.dy }
+        }
+        if (next.from || next.to) relationship.controls = next
+        else delete relationship.controls
+      }, options)
+    },
+    setRelationshipLineType(id: string, line: RelationshipLineType) {
+      this.updateRelationship(id, { style: { line } })
+    },
+    resetRelationshipPath(id: string) {
+      this.mutate((draft) => {
+        const relationship = draft.relationships.find((item) => item.id === id)
+        if (!relationship) return
+        delete relationship.anchors
+        delete relationship.controls
+      })
     },
     addBoundary(nodeIds: string[], label?: string): string | null {
       const ids = Array.from(new Set(nodeIds)).filter((id) => findNode(this.doc.root, id))

@@ -45,6 +45,10 @@ import { resolveDropTarget, type DropTarget } from '@/domain/layout/drop'
 import type { LayoutNode } from '@/domain/layout/logical'
 import type { Rect } from '@/domain/layout/logical'
 import { buildDropPreview, type DropPreview } from '@/domain/layout/preview'
+import {
+  snapAnchorToBorder,
+  type RelationshipHandleKind,
+} from '@/domain/layout/relationship-geometry'
 import { resolveNodeStyle } from '@/domain/layout/style'
 import { isDescendant, topLevelSelection } from '@/domain/model/tree'
 import type { TextRange } from '@/domain/search/search'
@@ -92,6 +96,14 @@ interface MarqueeState {
   baseIds: string[]
 }
 
+interface RelationshipDragState {
+  relationshipId: string
+  handle: RelationshipHandleKind
+  pointerId: number
+  mergeKey: string
+  changed: boolean
+}
+
 type ContextMenuKind = 'node' | 'canvas'
 
 interface ContextMenuState {
@@ -127,6 +139,7 @@ const EMPTY_IDS = new Set<string>()
 const containerRef = ref<HTMLDivElement | null>(null)
 const drag = ref<DragState | null>(null)
 const marquee = ref<MarqueeState | null>(null)
+const relationshipDrag = ref<RelationshipDragState | null>(null)
 const dropPreview = shallowRef<DropPreview | null>(null)
 let previewKey: string | null = null
 const previewCache = new Map<string, DropPreview | null>()
@@ -878,7 +891,7 @@ function dismissTransientOverlay(): boolean {
 function onBackgroundPointerDown(event: PointerEvent) {
   closeContextMenu()
   if (event.button !== 0 && event.button !== 1) return
-  if (docStore.editingNodeId || drag.value || shortcutsOpen.value) return
+  if (docStore.editingNodeId || drag.value || relationshipDrag.value || shortcutsOpen.value) return
   if (isEditableTarget(event.target)) return
   if (event.button === 0 && dismissTransientOverlay()) return
 
@@ -1065,7 +1078,119 @@ function cancelDrag() {
   }
 }
 
+let relationshipGestureId = 0
+
+function onRelationshipHandleDown(payload: {
+  id: string
+  handle: RelationshipHandleKind
+  event: PointerEvent
+}) {
+  if (payload.event.button !== 0) return
+
+  const relationship = docStore.doc.relationships.find((item) => item.id === payload.id)
+  if (!relationship) return
+
+  onSelectEntity('relationship', relationship.id)
+  relationshipGestureId += 1
+  relationshipDrag.value = {
+    relationshipId: relationship.id,
+    handle: payload.handle,
+    pointerId: payload.event.pointerId,
+    mergeKey: `relationship:${relationship.id}:${payload.handle}:${relationshipGestureId}`,
+    changed: false,
+  }
+
+  const element = containerRef.value
+  if (element && !element.hasPointerCapture(payload.event.pointerId)) {
+    element.setPointerCapture(payload.event.pointerId)
+  }
+}
+
+function updateRelationshipDrag(event: PointerEvent) {
+  const state = relationshipDrag.value
+  if (!state) return
+
+  const relationship = docStore.doc.relationships.find(
+    (item) => item.id === state.relationshipId,
+  )
+  if (!relationship) return
+
+  const world = toWorld(event.clientX, event.clientY)
+
+  if (state.handle === 'anchor-from' || state.handle === 'anchor-to') {
+    const endpoint = state.handle === 'anchor-from' ? 'from' : 'to'
+    const nodeId = endpoint === 'from' ? relationship.fromId : relationship.toId
+    const node = layout.value.byId.get(nodeId)
+    if (!node) return
+
+    const anchor = snapAnchorToBorder(
+      { x: node.x, y: node.y, width: node.width, height: node.height },
+      world,
+    )
+    const changed = docStore.setRelationshipAnchor(state.relationshipId, endpoint, anchor, {
+      mergeKey: state.mergeKey,
+    })
+    if (changed) state.changed = true
+    return
+  }
+
+  const endpoint = state.handle === 'control-from' ? 'from' : 'to'
+  const relationshipLayout = layout.value.relationships.find(
+    (item) => item.id === state.relationshipId,
+  )
+  const anchor =
+    endpoint === 'from' ? relationshipLayout?.anchorFrom : relationshipLayout?.anchorTo
+  if (!anchor) return
+
+  if (relationshipLayout?.lineType === 'orthogonal') {
+    const startHorizontal =
+      relationshipLayout.startSide === 'left' || relationshipLayout.startSide === 'right'
+    const from = relationshipLayout.anchorFrom
+    const to = relationshipLayout.anchorTo
+    const controls = startHorizontal
+      ? {
+          from: { dx: world.x - from.x, dy: 0 },
+          to: { dx: world.x - to.x, dy: 0 },
+        }
+      : {
+          from: { dx: 0, dy: world.y - from.y },
+          to: { dx: 0, dy: world.y - to.y },
+        }
+    const changed = docStore.setRelationshipControls(
+      state.relationshipId,
+      controls,
+      { mergeKey: state.mergeKey },
+    )
+    if (changed) state.changed = true
+    return
+  }
+
+  const changed = docStore.setRelationshipControl(
+    state.relationshipId,
+    endpoint,
+    { dx: world.x - anchor.x, dy: world.y - anchor.y },
+    { mergeKey: state.mergeKey },
+  )
+  if (changed) state.changed = true
+}
+
+function stopRelationshipDrag(cancel: boolean): boolean {
+  const state = relationshipDrag.value
+  if (!state) return false
+
+  relationshipDrag.value = null
+  if (containerRef.value?.hasPointerCapture(state.pointerId)) {
+    containerRef.value.releasePointerCapture(state.pointerId)
+  }
+  if (cancel && state.changed) docStore.undo()
+  return true
+}
+
 function onPointerMove(event: PointerEvent) {
+  if (relationshipDrag.value) {
+    updateRelationshipDrag(event)
+    return
+  }
   if (marquee.value) {
     updateMarquee(event)
     return
@@ -1082,6 +1207,7 @@ function onPointerMove(event: PointerEvent) {
 }
 
 function onPointerUp(event: PointerEvent) {
+  if (stopRelationshipDrag(false)) return
   if (finishMarquee()) return
   if (finishDrag()) return
   if (!panning) return
@@ -1094,6 +1220,7 @@ function onPointerUp(event: PointerEvent) {
 }
 
 function onPointerCancel(event: PointerEvent) {
+  if (stopRelationshipDrag(true)) return
   if (marquee.value) {
     const state = marquee.value
     marquee.value = null
@@ -1187,6 +1314,14 @@ function selectRight(node?: LayoutNode) {
 }
 
 function onKeyDown(event: KeyboardEvent) {
+  if (relationshipDrag.value) {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      stopRelationshipDrag(true)
+    }
+    return
+  }
+
   if (drag.value?.active) {
     if (event.key === 'Escape') {
       event.preventDefault()
@@ -1512,7 +1647,7 @@ onBeforeUnmount(() => {
   <div
     ref="containerRef"
     class="relative h-full w-full overflow-hidden outline-none select-none"
-    :class="{ 'cursor-grabbing': drag?.active }"
+    :class="{ 'cursor-grabbing': drag?.active || relationshipDrag }"
     :style="{ backgroundColor: theme.canvasBg }"
     data-mindmap-canvas
     :data-total-nodes="layout.nodes.length"
@@ -1537,12 +1672,6 @@ onBeforeUnmount(() => {
       />
       <GuideLayer :guides="renderLayout.guides" :bounds="activeLayout.bounds" />
       <ConnectionLayer :connections="renderLayout.connections" :bounds="activeLayout.bounds" />
-      <RelationshipLayer
-        :relationships="renderLayout.relationships"
-        :bounds="activeLayout.bounds"
-        :selected-id="selectedRelationshipId"
-        @select="onSelectEntity('relationship', $event)"
-      />
       <SummaryLayer
         :summaries="renderLayout.summaries"
         :bounds="activeLayout.bounds"
@@ -1571,6 +1700,15 @@ onBeforeUnmount(() => {
         @contextmenu="onNodeContextMenu"
         @open-notes="onOpenNotes"
         @open-link="onOpenLink"
+      />
+
+      <RelationshipLayer
+        :relationships="renderLayout.relationships"
+        :bounds="activeLayout.bounds"
+        :selected-id="selectedRelationshipId"
+        :scale="viewportStore.scale"
+        @select="onSelectEntity('relationship', $event)"
+        @handle-down="onRelationshipHandleDown"
       />
 
       <div

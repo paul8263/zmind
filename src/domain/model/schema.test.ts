@@ -69,6 +69,44 @@ describe('mind map workbook schema', () => {
     expect(parsed.sheets[0].root.hyperlink).toBe('https://example.com')
   })
 
+  it('parses relationship line types, anchors and controls', () => {
+    const workbook = createBlankWorkbook()
+    workbook.sheets[0].relationships = [
+      {
+        id: 'r1',
+        fromId: workbook.sheets[0].root.id,
+        toId: workbook.sheets[0].root.id,
+        style: { line: 'bezier', arrow: 'both' },
+        anchors: {
+          from: { side: 'top', position: 0.25 },
+          to: { side: 'bottom', position: 0.75 },
+        },
+        controls: {
+          from: { dx: 40, dy: -20 },
+          to: { dx: -40, dy: 20 },
+        },
+      },
+    ]
+
+    const parsed = parseWorkbook(workbook)
+
+    expect(parsed.sheets[0].relationships[0]).toEqual(workbook.sheets[0].relationships[0])
+  })
+
+  it('rejects an out-of-range relationship anchor position', () => {
+    const workbook = createBlankWorkbook()
+    workbook.sheets[0].relationships = [
+      {
+        id: 'r1',
+        fromId: workbook.sheets[0].root.id,
+        toId: workbook.sheets[0].root.id,
+        anchors: { from: { side: 'top', position: 1.5 } },
+      },
+    ]
+
+    expect(() => parseWorkbook(workbook)).toThrow()
+  })
+
   it('migrates v2 boundaries and summaries to nodeIds', () => {
     const workbook = createBlankWorkbook()
     const v2 = {

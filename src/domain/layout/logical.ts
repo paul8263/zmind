@@ -1,9 +1,15 @@
-import type { MindMapSheet, Structure, TopicNode } from '@/domain/model/types'
+import type {
+  MindMapSheet,
+  RelationshipLineType,
+  Structure,
+  TopicNode,
+} from '@/domain/model/types'
 import type { MarkerLayout } from '@/domain/markers/layout'
 import { CLASSIC_THEME, type MindMapTheme } from '@/domain/theme'
 
 import { measureNodeSize, nodeIndicators, type ImageLayout, type NodeIndicators } from './measure'
 import type { NodeVisualStyle } from './style'
+import type { RelationshipSide, RoutePoint } from './relationship-route'
 import { decorateLayout } from './decorations'
 
 export const H_GAP = 64
@@ -92,6 +98,16 @@ export interface RelationshipLayout {
   labelX: number
   labelY: number
   bounds: Rect
+  lineType: RelationshipLineType
+  startSide: RelationshipSide
+  endSide: RelationshipSide
+  anchorFrom: RoutePoint
+  anchorTo: RoutePoint
+  controlFrom: RoutePoint | null
+  controlTo: RoutePoint | null
+  controlRods: Array<[RoutePoint, RoutePoint]>
+  startTangent: RoutePoint
+  endTangent: RoutePoint
 }
 
 export interface LayoutResult {

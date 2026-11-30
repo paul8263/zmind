@@ -79,6 +79,17 @@ export const topicNodeSchema: z.ZodType<TopicNode> = z.lazy(() =>
   }),
 )
 
+const relationshipLineSchema = z.enum(['straight', 'bezier', 'polyline', 'orthogonal'])
+const relationshipAnchorSideSchema = z.enum(['left', 'right', 'top', 'bottom'])
+const relationshipAnchorSchema = z.object({
+  side: relationshipAnchorSideSchema,
+  position: z.number().min(0).max(1),
+})
+const relationshipControlSchema = z.object({
+  dx: z.number(),
+  dy: z.number(),
+})
+
 const relationshipSchema = z.object({
   id: z.string(),
   fromId: z.string(),
@@ -90,6 +101,19 @@ const relationshipSchema = z.object({
       width: z.number().optional(),
       dashed: z.boolean().optional(),
       arrow: z.enum(['target', 'both', 'none']).optional(),
+      line: relationshipLineSchema.optional(),
+    })
+    .optional(),
+  anchors: z
+    .object({
+      from: relationshipAnchorSchema.optional(),
+      to: relationshipAnchorSchema.optional(),
+    })
+    .optional(),
+  controls: z
+    .object({
+      from: relationshipControlSchema.optional(),
+      to: relationshipControlSchema.optional(),
     })
     .optional(),
 })

@@ -6,7 +6,8 @@ import type {
   RelationshipLayout,
   SummaryLayout,
 } from './logical'
-import { routeRelationship, sampleRoutePoints, type RelationshipSide } from './relationship-route'
+import { buildRelationshipGeometry } from './relationship-geometry'
+import { type RelationshipSide } from './relationship-route'
 import type { MindMapSheet } from '@/domain/model/types'
 import type { MindMapTheme } from '@/domain/theme'
 
@@ -109,27 +110,6 @@ function layoutSummaries(
   })
 }
 
-function edgeAnchors(from: LayoutNode, to: LayoutNode) {
-  const fromCenter = { x: from.x + from.width / 2, y: from.y + from.height / 2 }
-  const toCenter = { x: to.x + to.width / 2, y: to.y + to.height / 2 }
-  const dx = toCenter.x - fromCenter.x
-  const dy = toCenter.y - fromCenter.y
-
-  if (Math.abs(dx) >= Math.abs(dy)) {
-    return {
-      start: { x: dx >= 0 ? from.x + from.width : from.x, y: fromCenter.y },
-      end: { x: dx >= 0 ? to.x : to.x + to.width, y: toCenter.y },
-      normal: { x: 0, y: dx >= 0 ? 1 : -1 },
-    }
-  }
-
-  return {
-    start: { x: fromCenter.x, y: dy >= 0 ? from.y + from.height : from.y },
-    end: { x: toCenter.x, y: dy >= 0 ? to.y : to.y + to.height },
-    normal: { x: dy >= 0 ? -1 : 1, y: 0 },
-  }
-}
-
 function preferredSideFor(
   sheet: MindMapSheet,
   layout: LayoutResult,
@@ -173,98 +153,54 @@ function layoutRelationships(
   sheet: MindMapSheet,
   layout: LayoutResult,
   theme: MindMapTheme,
-  summaries: SummaryLayout[],
 ): RelationshipLayout[] {
-  const obstacles = [
-    ...layout.nodes.map((node) => ({
-      id: node.id,
-      x: node.x,
-      y: node.y,
-      width: node.width,
-      height: node.height,
-    })),
-    ...summaries.map((summary) => ({
-      id: summary.id,
-      x: summary.x,
-      y: summary.y,
-      width: summary.width,
-      height: summary.height,
-    })),
-  ]
-
-  const connectionSamples = layout.connections.flatMap((connection) => connection.samples)
-  const routedSamples: Array<{ x: number; y: number }> = []
-
   return sheet.relationships.flatMap((relationship) => {
     const from = layout.byId.get(relationship.fromId)
     const to = layout.byId.get(relationship.toId)
     if (!from || !to) return []
 
-    const route = routeRelationship(
-      { x: from.x, y: from.y, width: from.width, height: from.height },
-      { x: to.x, y: to.y, width: to.width, height: to.height },
-      obstacles.filter((obstacle) => obstacle.id !== from.id && obstacle.id !== to.id),
-      {
-        preferredSide: preferredSideFor(sheet, layout, from, to),
-        avoidPoints: [...connectionSamples, ...routedSamples],
-        sourceHasChildren: from.node.children.length > 0,
-        targetHasChildren: to.node.children.length > 0,
+    const geometry = buildRelationshipGeometry({
+      relationship,
+      from: {
+        x: from.x,
+        y: from.y,
+        width: from.width,
+        height: from.height,
+        hasChildren: from.node.children.length > 0,
       },
-    )
+      to: {
+        x: to.x,
+        y: to.y,
+        width: to.width,
+        height: to.height,
+        hasChildren: to.node.children.length > 0,
+      },
+      preferredSide: preferredSideFor(sheet, layout, from, to),
+    })
     const color = relationship.style?.color ?? theme.branchPalette[0] ?? theme.rootFill
-
-    if (route) {
-      routedSamples.push(...sampleRoutePoints(route.points))
-      return [
-        {
-          id: relationship.id,
-          path: route.path,
-          label: relationship.label,
-          color,
-          width: relationship.style?.width ?? 2,
-          dasharray: relationship.style?.dashed ? '6 5' : undefined,
-          arrow: relationship.style?.arrow ?? 'target',
-          labelX: route.labelX,
-          labelY: route.labelY,
-          bounds: route.bounds,
-        },
-      ]
-    }
-
-    const { start, end, normal } = edgeAnchors(from, to)
-    const dx = end.x - start.x
-    const dy = end.y - start.y
-    const distance = Math.max(1, Math.hypot(dx, dy))
-    const bend = Math.min(72, distance * 0.25)
-    const control1 = {
-      x: start.x + dx * 0.35 + normal.x * bend,
-      y: start.y + dy * 0.35 + normal.y * bend,
-    }
-    const control2 = {
-      x: start.x + dx * 0.65 + normal.x * bend,
-      y: start.y + dy * 0.65 + normal.y * bend,
-    }
-    const labelX = (start.x + end.x) / 2 + normal.x * bend * 0.5
-    const labelY = (start.y + end.y) / 2 + normal.y * bend * 0.5
-    const pad = Math.max(24, bend)
 
     return [
       {
         id: relationship.id,
-        path: `M ${start.x} ${start.y} C ${control1.x} ${control1.y}, ${control2.x} ${control2.y}, ${end.x} ${end.y}`,
+        path: geometry.path,
         label: relationship.label,
         color,
         width: relationship.style?.width ?? 2,
         dasharray: relationship.style?.dashed ? '6 5' : undefined,
         arrow: relationship.style?.arrow ?? 'target',
-        labelX,
-        labelY,
-        bounds: {
-          x: Math.min(start.x, end.x, control1.x, control2.x) - pad,
-          y: Math.min(start.y, end.y, control1.y, control2.y) - pad,
-          width: Math.abs(end.x - start.x) + pad * 2,
-          height: Math.abs(end.y - start.y) + pad * 2,
-        },
+        labelX: geometry.labelX,
+        labelY: geometry.labelY,
+        bounds: geometry.bounds,
+        lineType: geometry.lineType,
+        startSide: geometry.startSide,
+        endSide: geometry.endSide,
+        anchorFrom: geometry.anchorFrom,
+        anchorTo: geometry.anchorTo,
+        controlFrom: geometry.controlFrom,
+        controlTo: geometry.controlTo,
+        controlRods: geometry.controlRods,
+        startTangent: geometry.startTangent,
+        endTangent: geometry.endTangent,
       },
     ]
   })
@@ -277,7 +213,7 @@ export function decorateLayout(
 ): LayoutResult {
   const boundaries = layoutBoundaries(sheet, layout, theme)
   const summaries = layoutSummaries(sheet, layout, theme)
-  const relationships = layoutRelationships(sheet, layout, theme, summaries)
+  const relationships = layoutRelationships(sheet, layout, theme)
 
   const extraRects = [
     ...boundaries.map((boundary) => ({

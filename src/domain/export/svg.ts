@@ -38,6 +38,12 @@ function number(value: number): string {
   return String(Math.round(value * 100) / 100)
 }
 
+function markerAngle(tangent: { x: number; y: number }, reverse: boolean): number {
+  const x = reverse ? -tangent.x : tangent.x
+  const y = reverse ? -tangent.y : tangent.y
+  return Math.round(((Math.atan2(y, x) * 180) / Math.PI) * 100) / 100
+}
+
 function renderIndicatorSvg(
   kind: 'notes' | 'link',
   x: number,
@@ -192,7 +198,7 @@ export function renderDocumentSvg(
     .map((relationship) => {
       const id = escapeXml(relationship.id)
       const color = escapeXml(relationship.color)
-      return `<marker id="zmind-arrow-end-${id}" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M 0 0 L 8 4 L 0 8 z" fill="${color}"/></marker><marker id="zmind-arrow-start-${id}" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M 0 0 L 8 4 L 0 8 z" fill="${color}"/></marker>`
+      return `<marker id="zmind-arrow-end-${id}" markerWidth="9" markerHeight="9" refX="7" refY="3.5" orient="${markerAngle(relationship.endTangent, false)}" markerUnits="userSpaceOnUse" overflow="visible"><path d="M 0 0 L 7 3.5 L 0 7 z" fill="${color}"/></marker><marker id="zmind-arrow-start-${id}" markerWidth="9" markerHeight="9" refX="7" refY="3.5" orient="${markerAngle(relationship.startTangent, true)}" markerUnits="userSpaceOnUse" overflow="visible"><path d="M 0 0 L 7 3.5 L 0 7 z" fill="${color}"/></marker>`
     })
     .join('')
 
@@ -223,7 +229,7 @@ export function renderDocumentSvg(
     })
     .join('')
 
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img"><defs>${relationshipMarkers}</defs><rect width="100%" height="100%" fill="${escapeXml(theme.canvasBg)}"/><g transform="translate(${number(padding - layout.bounds.x)} ${number(padding - layout.bounds.y)})">${boundaries}${guides}${connections}${relationships}${summaries}${nodes}</g></svg>`
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img"><defs>${relationshipMarkers}</defs><rect width="100%" height="100%" fill="${escapeXml(theme.canvasBg)}"/><g transform="translate(${number(padding - layout.bounds.x)} ${number(padding - layout.bounds.y)})">${boundaries}${guides}${connections}${summaries}${nodes}${relationships}</g></svg>`
 
   return { svg, width, height }
 }

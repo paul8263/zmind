@@ -95,4 +95,51 @@ describe('relationship routing', () => {
     expect(route.points[0].y).toBeGreaterThan(19 + 9)
     expect(route.points[route.points.length - 1].y).toBeGreaterThan(19 + 9)
   })
+
+  it('anchors exactly on the node border and records the anchor edge', () => {
+    const source = { x: 0, y: 0, width: 100, height: 40 }
+    const target = { x: 300, y: 100, width: 100, height: 40 }
+
+    const route = routeRelationship(source, target, [], { preferredSide: 'right' })
+    expect(route).not.toBeNull()
+    if (!route) return
+
+    const end = route.points[route.points.length - 1]
+    expect(route.points[0].x).toBe(source.x + source.width)
+    expect(end.x).toBe(target.x + target.width)
+    expect(route.startSide).toBe('right')
+    expect(route.endSide).toBe('right')
+  })
+
+  it('leaves and enters the border perpendicular to the anchor edge', () => {
+    const source = { x: 0, y: 0, width: 100, height: 40 }
+    const target = { x: 300, y: 100, width: 100, height: 40 }
+
+    const route = routeRelationship(source, target, [], { preferredSide: 'right' })
+    expect(route).not.toBeNull()
+    if (!route) return
+
+    const startLead = route.points[1]
+    const endLead = route.points[route.points.length - 2]
+    const end = route.points[route.points.length - 1]
+
+    expect(startLead.x).toBeGreaterThan(route.points[0].x)
+    expect(startLead.y).toBe(route.points[0].y)
+    expect(endLead.x).toBeGreaterThan(end.x)
+    expect(endLead.y).toBe(end.y)
+  })
+
+  it('records the facing edges when no preferred side is given', () => {
+    const source = { x: 0, y: 0, width: 100, height: 40 }
+    const target = { x: 300, y: 0, width: 100, height: 40 }
+
+    const route = routeRelationship(source, target, [])
+    expect(route).not.toBeNull()
+    if (!route) return
+
+    expect(route.points[0].x).toBe(source.x + source.width)
+    expect(route.points[route.points.length - 1].x).toBe(target.x)
+    expect(route.startSide).toBe('right')
+    expect(route.endSide).toBe('left')
+  })
 })

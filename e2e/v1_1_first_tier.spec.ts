@@ -98,7 +98,7 @@ test('renders independent start and end arrows for relationships', async ({ page
   await branches.nth(0).click({ button: 'right' })
   await page.locator('[data-context-item="relationship"]').click()
 
-  const path = page.locator('[data-relationship-id] path')
+  const path = page.locator('[data-relationship-path]')
   await expect(path).toHaveAttribute('marker-end', /zmind-arrow-end-/)
   await expect(path).not.toHaveAttribute('marker-start', /./)
 
@@ -108,11 +108,13 @@ test('renders independent start and end arrows for relationships', async ({ page
 
   const startMarker = page.locator('marker[id^="zmind-arrow-start-"]')
   const endMarker = page.locator('marker[id^="zmind-arrow-end-"]')
-  await expect(startMarker).toHaveAttribute('orient', 'auto-start-reverse')
-  await expect(startMarker).toHaveAttribute('markerWidth', '8')
+  await expect(startMarker).toHaveAttribute('orient', /^-?\d+(\.\d+)?$/)
+  await expect(startMarker).toHaveAttribute('markerWidth', '9')
+  await expect(startMarker).toHaveAttribute('refX', '7')
   await expect(startMarker).toHaveAttribute('markerUnits', 'userSpaceOnUse')
-  await expect(endMarker).toHaveAttribute('orient', 'auto')
-  await expect(endMarker).toHaveAttribute('markerWidth', '8')
+  await expect(endMarker).toHaveAttribute('orient', /^-?\d+(\.\d+)?$/)
+  await expect(endMarker).toHaveAttribute('markerWidth', '9')
+  await expect(endMarker).toHaveAttribute('refX', '7')
 })
 
 test('searches inside the outline and jumps to a match', async ({ page }) => {
@@ -173,5 +175,205 @@ test('inserts an image into a topic without squeezing the title', async ({ page 
   const titleBox = await branch.locator('[data-node-content] > span').boundingBox()
   expect(titleBox).not.toBeNull()
   expect(titleBox?.width ?? 0).toBeGreaterThan(100)
+})
+
+async function createRelationship(page: import('@playwright/test').Page) {
+  const branches = page.locator('[data-node-id][data-depth="1"]')
+  await branches.nth(0).click()
+  await branches.nth(1).click({ modifiers: ['Control'] })
+  await branches.nth(0).click({ button: 'right' })
+  await page.locator('[data-context-item="relationship"]').click()
+  await expect(page.locator('[data-relationship-id]')).toHaveCount(1)
+  return branches
+}
+
+test('switches relationship line types and keeps orthogonal segments axis aligned', async ({
+  page,
+}) => {
+  await createRelationship(page)
+  const path = page.locator('[data-relationship-path]')
+  const line = page.locator('[data-entity-line]')
+
+  await line.selectOption('bezier')
+  await expect(path).toHaveAttribute('d', /C/)
+  await expect(page.locator('[data-relationship-control]')).toHaveCount(2)
+
+  await line.selectOption('polyline')
+  await expect(path).toHaveAttribute('d', /L/)
+  await expect(page.locator('[data-relationship-control]')).toHaveCount(2)
+
+  await line.selectOption('straight')
+  await expect(page.locator('[data-relationship-control]')).toHaveCount(0)
+
+  await line.selectOption('orthogonal')
+  await expect(page.locator('[data-relationship-control]')).toHaveCount(2)
+  await expect(path).not.toHaveAttribute('d', /L/)
+  await expect
+    .poll(async () => ((await path.getAttribute('d'))?.match(/[HV]/g) ?? []).length)
+    .toBe(3)
+})
+
+test('changes relationship color with the shared color picker', async ({ page }) => {
+  await createRelationship(page)
+  const path = page.locator('[data-relationship-path]')
+  const trigger = page.locator('[data-color-trigger="relationshipColor"]')
+
+  await trigger.click()
+  await expect(page.locator('[data-color-popover="relationshipColor"]')).toBeVisible()
+  await page.locator('[data-color-swatch="#3b82f6"]').click()
+  await expect(path).toHaveAttribute('stroke', '#3b82f6')
+  await expect(page.locator('[data-color-popover="relationshipColor"]')).toHaveCount(0)
+})
+
+test('shows relationship handles only after selection and highlights on hover', async ({
+  page,
+}) => {
+  await createRelationship(page)
+  const view = canvas(page)
+
+  await view.click({ position: { x: 20, y: 20 } })
+  await expect(page.locator('[data-relationship-glow]')).toHaveCount(0)
+  await expect(page.locator('[data-relationship-anchor]')).toHaveCount(0)
+  await expect(page.locator('[data-relationship-control]')).toHaveCount(0)
+
+  const point = await page.locator('[data-relationship-hit]').first().evaluate((element) => {
+    const path = element as SVGPathElement
+    const position = path.getPointAtLength(path.getTotalLength() / 2)
+    const matrix = path.getScreenCTM()
+    if (!matrix) return null
+    const screen = new DOMPoint(position.x, position.y).matrixTransform(matrix)
+    return { x: screen.x, y: screen.y }
+  })
+  if (!point) throw new Error('missing relationship hit point')
+
+  await page.mouse.move(point.x, point.y)
+  await expect(page.locator('[data-relationship-glow]')).toHaveCount(1)
+  await expect(page.locator('[data-relationship-anchor]')).toHaveCount(0)
+
+  await page.mouse.down()
+  await page.mouse.up()
+  await expect(page.locator('[data-relationship-glow]')).toHaveCount(1)
+  await expect(page.locator('[data-relationship-anchor]')).toHaveCount(2)
+  await expect(page.locator('[data-relationship-control]')).toHaveCount(2)
+
+  await page.mouse.move(30, 30)
+  await expect(page.locator('[data-relationship-glow]')).toHaveCount(1)
+
+  await view.click({ position: { x: 20, y: 20 } })
+  await expect(page.locator('[data-relationship-glow]')).toHaveCount(0)
+  await expect(page.locator('[data-relationship-anchor]')).toHaveCount(0)
+})
+
+test('drags a relationship anchor onto another border and undoes it', async ({ page }) => {
+  const branches = await createRelationship(page)
+  const sourceBox = await branches.nth(0).boundingBox()
+  const anchor = page.locator('[data-relationship-anchor="from"]')
+  if (!sourceBox) throw new Error('missing source node bounds')
+
+  const anchorBox = await anchor.boundingBox()
+  if (!anchorBox) throw new Error('missing anchor handle')
+
+  await page.mouse.move(
+    anchorBox.x + anchorBox.width / 2,
+    anchorBox.y + anchorBox.height / 2,
+  )
+  await page.mouse.down()
+  await page.mouse.move(
+    sourceBox.x + sourceBox.width / 2,
+    sourceBox.y - 18,
+    { steps: 12 },
+  )
+  await page.mouse.up()
+
+  await expect
+    .poll(async () => {
+      const box = await anchor.boundingBox()
+      return box ? Math.abs(box.y + box.height / 2 - sourceBox.y) : 999
+    })
+    .toBeLessThan(4)
+
+  await page.keyboard.press('Control+z')
+
+  await expect
+    .poll(async () => {
+      const box = await anchor.boundingBox()
+      return box
+        ? Math.abs(box.x + box.width / 2 - (sourceBox.x + sourceBox.width))
+        : 999
+    })
+    .toBeLessThan(4)
+})
+
+test('drags a relationship control point and resets the path', async ({ page }) => {
+  await createRelationship(page)
+  await page.locator('[data-entity-line]').selectOption('bezier')
+
+  const path = page.locator('[data-relationship-path]')
+  const before = await path.getAttribute('d')
+  const control = page.locator('[data-relationship-control="from"]')
+  const controlBox = await control.boundingBox()
+  if (!controlBox) throw new Error('missing control handle')
+
+  await page.mouse.move(
+    controlBox.x + controlBox.width / 2,
+    controlBox.y + controlBox.height / 2,
+  )
+  await page.mouse.down()
+  await page.mouse.move(controlBox.x + 90, controlBox.y + 110, { steps: 12 })
+  await page.mouse.up()
+
+  await expect.poll(async () => path.getAttribute('d')).not.toBe(before)
+
+  await page.locator('[data-entity-reset-path]').click()
+  await expect(page.locator('[data-relationship-control]')).toHaveCount(2)
+})
+
+test('drags an orthogonal control point and keeps three segments', async ({ page }) => {
+  await createRelationship(page)
+  const path = page.locator('[data-relationship-path]')
+  const before = await path.getAttribute('d')
+  const control = page.locator('[data-relationship-control="from"]')
+  const controlBox = await control.boundingBox()
+  if (!controlBox) throw new Error('missing orthogonal control handle')
+
+  await page.mouse.move(
+    controlBox.x + controlBox.width / 2,
+    controlBox.y + controlBox.height / 2,
+  )
+  await page.mouse.down()
+  await page.mouse.move(controlBox.x + 90, controlBox.y + 50, { steps: 12 })
+  await page.mouse.up()
+
+  await expect.poll(async () => path.getAttribute('d')).not.toBe(before)
+  await expect
+    .poll(async () => ((await path.getAttribute('d'))?.match(/[HV]/g) ?? []).length)
+    .toBe(3)
+
+  const fromBox = await page.locator('[data-relationship-control="from"]').boundingBox()
+  const toBox = await page.locator('[data-relationship-control="to"]').boundingBox()
+  expect(fromBox).not.toBeNull()
+  expect(toBox).not.toBeNull()
+  expect(
+    Math.abs(
+      fromBox!.x +
+        fromBox!.width / 2 -
+        (toBox!.x + toBox!.width / 2),
+    ),
+  ).toBeLessThan(2)
+})
+
+test('renders the relationship layer above topic nodes', async ({ page }) => {
+  await createRelationship(page)
+
+  const relationshipAboveNodes = await page.evaluate(() => {
+    const node = document.querySelector('[data-node-id]')
+    const relationship = document.querySelector('[data-relationship-id]')
+    if (!node || !relationship) return false
+    return Boolean(
+      node.compareDocumentPosition(relationship) & Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+  })
+
+  expect(relationshipAboveNodes).toBe(true)
 })
 

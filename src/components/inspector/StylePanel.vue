@@ -7,6 +7,7 @@ import type { NodeShape, NodeStyle } from '@/domain/model/types'
 import { useI18n } from '@/i18n'
 import { useDocumentStore } from '@/stores/document'
 
+import { COLOR_PALETTE } from './colorPalette'
 import InspectorColorRow from './InspectorColorRow.vue'
 
 const docStore = useDocumentStore()
@@ -32,33 +33,6 @@ const shapeOptions: { value: NodeShape; labelKey: string }[] = [
   { value: 'ellipse', labelKey: 'style.shape.ellipse' },
   { value: 'underline', labelKey: 'style.shape.underline' },
   { value: 'none', labelKey: 'style.shape.none' },
-]
-
-const COLOR_PALETTE = [
-  '#ffffff',
-  '#f8fafc',
-  '#e2e8f0',
-  '#cbd5e1',
-  '#94a3b8',
-  '#64748b',
-  '#334155',
-  '#0f172a',
-  '#fecaca',
-  '#f87171',
-  '#ef4444',
-  '#fb923c',
-  '#fbbf24',
-  '#facc15',
-  '#a3e635',
-  '#4ade80',
-  '#22c55e',
-  '#2dd4bf',
-  '#38bdf8',
-  '#60a5fa',
-  '#3b82f6',
-  '#818cf8',
-  '#a855f7',
-  '#ec4899',
 ]
 
 const defaultFill = computed(() =>

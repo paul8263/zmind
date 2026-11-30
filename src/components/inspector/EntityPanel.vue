@@ -2,24 +2,41 @@
 import { Trash2 } from '@lucide/vue'
 import { computed } from 'vue'
 
+import { useLayout } from '@/composables/useLayout'
+import type { RelationshipLineType } from '@/domain/model/types'
 import { useI18n } from '@/i18n'
 import { useDocumentStore } from '@/stores/document'
 
+import { COLOR_PALETTE } from './colorPalette'
+import InspectorColorRow from './InspectorColorRow.vue'
+
 const docStore = useDocumentStore()
+const { theme } = useLayout()
 const { t } = useI18n()
 
 const relationship = computed(() => docStore.selectedRelationship)
 const boundary = computed(() => docStore.selectedBoundary)
 const summary = computed(() => docStore.selectedSummary)
+const relationshipColor = computed(
+  () =>
+    relationship.value?.style?.color ??
+    theme.value.branchPalette[0] ??
+    theme.value.rootFill,
+)
 
 function updateRelationshipLabel(event: Event) {
   const id = relationship.value?.id
   if (id) docStore.updateRelationship(id, { label: (event.target as HTMLInputElement).value })
 }
 
-function updateRelationshipColor(event: Event) {
+function updateRelationshipColor(color: string) {
   const id = relationship.value?.id
-  if (id) docStore.updateRelationship(id, { style: { color: (event.target as HTMLInputElement).value } })
+  if (id) docStore.updateRelationship(id, { style: { color } })
+}
+
+function resetRelationshipColor() {
+  const id = relationship.value?.id
+  if (id) docStore.updateRelationship(id, { style: { color: undefined } })
 }
 
 function updateRelationshipWidth(event: Event) {
@@ -48,6 +65,21 @@ function updateRelationshipArrow(event: Event) {
       },
     })
   }
+}
+
+function updateRelationshipLine(event: Event) {
+  const id = relationship.value?.id
+  if (id) {
+    docStore.setRelationshipLineType(
+      id,
+      (event.target as HTMLSelectElement).value as RelationshipLineType,
+    )
+  }
+}
+
+function resetRelationshipPath() {
+  const id = relationship.value?.id
+  if (id) docStore.resetRelationshipPath(id)
 }
 
 function updateBoundaryLabel(event: Event) {
@@ -90,29 +122,27 @@ function removeCurrent() {
           @input="updateRelationshipLabel"
         />
       </label>
-      <div class="grid grid-cols-2 gap-2">
-        <label class="space-y-1">
-          <span class="block text-xs text-muted-foreground">{{ t('entity.color') }}</span>
-          <input
-            type="color"
-            :value="relationship.style?.color ?? '#64748b'"
-            class="h-7 w-full rounded-md border border-border bg-background"
-            @input="updateRelationshipColor"
-          />
-        </label>
-        <label class="space-y-1">
-          <span class="block text-xs text-muted-foreground">{{ t('entity.width') }}</span>
-          <input
-            type="number"
-            min="1"
-            max="12"
-            step="1"
-            :value="relationship.style?.width ?? 2"
-            class="h-7 w-full rounded-md border border-border bg-background px-2 text-xs outline-none"
-            @change="updateRelationshipWidth"
-          />
-        </label>
-      </div>
+      <InspectorColorRow
+        name="relationshipColor"
+        :label="t('entity.color')"
+        :value="relationshipColor"
+        :is-default="relationship.style?.color === undefined"
+        :palette="COLOR_PALETTE"
+        @change="updateRelationshipColor"
+        @reset="resetRelationshipColor"
+      />
+      <label class="block space-y-1">
+        <span class="block text-xs text-muted-foreground">{{ t('entity.width') }}</span>
+        <input
+          type="number"
+          min="1"
+          max="12"
+          step="1"
+          :value="relationship.style?.width ?? 2"
+          class="h-7 w-full rounded-md border border-border bg-background px-2 text-xs outline-none"
+          @change="updateRelationshipWidth"
+        />
+      </label>
       <label class="flex items-center gap-2 text-xs">
         <input
           type="checkbox"
@@ -120,6 +150,20 @@ function removeCurrent() {
           @change="updateRelationshipDashed"
         />
         {{ t('entity.dashed') }}
+      </label>
+      <label class="block space-y-1">
+        <span class="block text-xs text-muted-foreground">{{ t('entity.lineType') }}</span>
+        <select
+          :value="relationship.style?.line ?? 'orthogonal'"
+          class="h-7 w-full rounded-md border border-border bg-background px-2 text-xs"
+          data-entity-line
+          @change="updateRelationshipLine"
+        >
+          <option value="straight">{{ t('entity.lineStraight') }}</option>
+          <option value="bezier">{{ t('entity.lineBezier') }}</option>
+          <option value="polyline">{{ t('entity.linePolyline') }}</option>
+          <option value="orthogonal">{{ t('entity.lineOrthogonal') }}</option>
+        </select>
       </label>
       <label class="block space-y-1">
         <span class="block text-xs text-muted-foreground">{{ t('entity.arrow') }}</span>
@@ -134,6 +178,17 @@ function removeCurrent() {
           <option value="none">{{ t('entity.arrowNone') }}</option>
         </select>
       </label>
+      <button
+        type="button"
+        class="w-full rounded-md border border-border py-1.5 text-xs text-muted-foreground hover:bg-muted"
+        data-entity-reset-path
+        @click="resetRelationshipPath"
+      >
+        {{ t('entity.resetPath') }}
+      </button>
+      <p class="text-[11px] text-muted-foreground">
+        {{ t('entity.pathHint') }}
+      </p>
     </section>
 
     <section v-else-if="boundary" class="space-y-3" data-entity-kind="boundary">

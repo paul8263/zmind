@@ -18,6 +18,21 @@ export interface RelationshipRoute {
   labelX: number
   labelY: number
   bounds: RouteRect
+  startSide: RelationshipSide
+  endSide: RelationshipSide
+}
+
+type RawRelationshipRoute = Omit<RelationshipRoute, 'startSide' | 'endSide'>
+
+export function sideForPoint(rect: RouteRect, point: RoutePoint): RelationshipSide {
+  const distances: Array<{ side: RelationshipSide; distance: number }> = [
+    { side: 'left', distance: Math.abs(point.x - rect.x) },
+    { side: 'right', distance: Math.abs(point.x - (rect.x + rect.width)) },
+    { side: 'top', distance: Math.abs(point.y - rect.y) },
+    { side: 'bottom', distance: Math.abs(point.y - (rect.y + rect.height)) },
+  ]
+
+  return distances.sort((first, second) => first.distance - second.distance)[0].side
 }
 
 export interface RelationshipRouteOptions {
@@ -29,6 +44,7 @@ export interface RelationshipRouteOptions {
 
 interface Obstacle extends RouteRect {
   id?: string
+  margin?: number
 }
 
 const DIRECTIONS = [
@@ -41,6 +57,8 @@ const DIRECTIONS = [
 const TURN_PENALTY = 0.8
 const MAX_ITERATIONS = 200_000
 const LANE_MARGIN = 20
+const ANCHOR_LEAD = 12
+const ANCHOR_CLEARANCE = 6
 
 function inflate(rect: RouteRect, margin: number): RouteRect {
   return {
@@ -217,6 +235,19 @@ function lanePoint(
   return { x: point.x, y: lane }
 }
 
+function leadPoint(point: RoutePoint, side: RelationshipSide): RoutePoint {
+  switch (side) {
+    case 'right':
+      return { x: point.x + ANCHOR_LEAD, y: point.y }
+    case 'left':
+      return { x: point.x - ANCHOR_LEAD, y: point.y }
+    case 'top':
+      return { x: point.x, y: point.y - ANCHOR_LEAD }
+    case 'bottom':
+      return { x: point.x, y: point.y + ANCHOR_LEAD }
+  }
+}
+
 function simplify(points: RoutePoint[]): RoutePoint[] {
   const result: RoutePoint[] = []
 
@@ -265,12 +296,15 @@ function pathString(points: RoutePoint[]): string {
   return path
 }
 
-function directRoute(start: RoutePoint, end: RoutePoint): RelationshipRoute {
+function directRoute(start: RoutePoint, end: RoutePoint): RawRelationshipRoute {
   return routeFromPoints([start, end])
 }
 
-function routeFromPoints(points: RoutePoint[]): RelationshipRoute {
-  const simplified = simplify(points)
+function routeFromPoints(
+  points: RoutePoint[],
+  simplifyInput = true,
+): RawRelationshipRoute {
+  const simplified = simplifyInput ? simplify(points) : points
   let labelX = simplified[0].x
   let labelY = simplified[0].y
   let longest = 0
@@ -370,7 +404,7 @@ function findGridPath(
   obstacles: Obstacle[],
   avoidPoints: RoutePoint[] = [],
 ): RoutePoint[] | null {
-  const blockedRects = obstacles.map((obstacle) => inflate(obstacle, 14))
+  const blockedRects = obstacles.map((obstacle) => inflate(obstacle, obstacle.margin ?? 14))
   const minX = Math.min(start.x, end.x, ...blockedRects.map((rect) => rect.x)) - 24
   const minY = Math.min(start.y, end.y, ...blockedRects.map((rect) => rect.y)) - 24
   const maxX =
@@ -522,6 +556,121 @@ function findGridPath(
   return simplify([start, ...centers, end])
 }
 
+export interface ResolvedRouteAnchor {
+  point: RoutePoint
+  side: RelationshipSide
+}
+
+export function routeBetweenAnchors(
+  source: RouteRect,
+  target: RouteRect,
+  startAnchor: ResolvedRouteAnchor,
+  endAnchor: ResolvedRouteAnchor,
+  obstacles: Obstacle[],
+  avoidPoints: RoutePoint[] = [],
+): RelationshipRoute | null {
+  const startLead = leadPoint(startAnchor.point, startAnchor.side)
+  const endLead = leadPoint(endAnchor.point, endAnchor.side)
+  const routingObstacles: Obstacle[] = [
+    ...obstacles,
+    { ...source, margin: ANCHOR_CLEARANCE },
+    { ...target, margin: ANCHOR_CLEARANCE },
+  ]
+  let raw: RawRelationshipRoute | null = null
+
+  if (startAnchor.side === endAnchor.side) {
+    const lane = laneFor(startAnchor.side, [source, target, ...obstacles])
+    const startLane = lanePoint(startAnchor.side, lane, startLead)
+    const endLane = lanePoint(startAnchor.side, lane, endLead)
+    const first = findGridPath(startLead, startLane, routingObstacles, avoidPoints)
+    const second = findGridPath(endLead, endLane, routingObstacles, avoidPoints)
+
+    if (first && second) {
+      const lanePoints = simplify([...first, ...second.slice().reverse()])
+      raw = routeFromPoints([startAnchor.point, ...lanePoints, endAnchor.point], false)
+    }
+  }
+
+  if (!raw) {
+    const directBlocked = [
+      ...obstacles.map((obstacle) => inflate(obstacle, obstacle.margin ?? 14)),
+      inflate(source, ANCHOR_CLEARANCE),
+      inflate(target, ANCHOR_CLEARANCE),
+    ]
+    if (
+      segmentClear(startLead, endLead, directBlocked) &&
+      segmentClearPoints(startLead, endLead, avoidPoints)
+    ) {
+      raw = routeFromPoints(
+        [startAnchor.point, startLead, endLead, endAnchor.point],
+        false,
+      )
+    }
+  }
+
+  if (!raw) {
+    const path = findGridPath(startLead, endLead, routingObstacles, avoidPoints)
+    if (path) raw = routeFromPoints([startAnchor.point, ...path, endAnchor.point], false)
+  }
+
+  if (!raw) return null
+
+  return {
+    ...raw,
+    startSide: startAnchor.side,
+    endSide: endAnchor.side,
+  }
+}
+
+export function orthogonalizeRoutePoints(
+  points: RoutePoint[],
+  startSide: RelationshipSide,
+  endSide: RelationshipSide,
+): RoutePoint[] {
+  if (points.length < 2) return points.slice()
+
+  const input: RoutePoint[] = []
+  for (const point of points) {
+    const last = input[input.length - 1]
+    if (last && Math.abs(last.x - point.x) < 0.01 && Math.abs(last.y - point.y) < 0.01) {
+      continue
+    }
+    input.push(point)
+  }
+
+  const startHorizontal = startSide === 'left' || startSide === 'right'
+  const endHorizontal = endSide === 'left' || endSide === 'right'
+  const result: RoutePoint[] = [input[0]]
+
+  for (let index = 1; index < input.length; index += 1) {
+    const start = result[result.length - 1]
+    const end = input[index]
+    const dx = end.x - start.x
+    const dy = end.y - start.y
+    if (Math.abs(dx) < 0.01 || Math.abs(dy) < 0.01) {
+      result.push(end)
+      continue
+    }
+
+    let elbow: RoutePoint
+    if (index === 1) {
+      elbow = startHorizontal ? { x: end.x, y: start.y } : { x: start.x, y: end.y }
+    } else if (index === input.length - 1) {
+      elbow = endHorizontal ? { x: start.x, y: end.y } : { x: end.x, y: start.y }
+    } else {
+      const previous = result[result.length - 2]
+      const previousHorizontal = previous
+        ? Math.abs(previous.y - start.y) < 0.01
+        : startHorizontal
+      elbow = previousHorizontal ? { x: end.x, y: start.y } : { x: start.x, y: end.y }
+    }
+
+    result.push(elbow, end)
+  }
+
+  return simplify(result)
+}
+
 export function routeRelationship(
   source: RouteRect,
   target: RouteRect,
@@ -539,27 +688,49 @@ export function routeRelationship(
     : edgeAnchors(source, target)
   const blockedRects = obstacles.map((obstacle) => inflate(obstacle, 14))
   const avoidPoints = options.avoidPoints ?? []
+  const startSide = options.preferredSide ?? sideForPoint(source, anchors.start)
+  const endSide = options.preferredSide ?? sideForPoint(target, anchors.end)
+  let raw: RawRelationshipRoute | null = null
 
   if (options.preferredSide) {
+    const startLead = leadPoint(anchors.start, startSide)
+    const endLead = leadPoint(anchors.end, endSide)
     const allRects = [source, target, ...obstacles]
     const lane = laneFor(options.preferredSide, allRects)
-    const startLane = lanePoint(options.preferredSide, lane, anchors.start)
-    const endLane = lanePoint(options.preferredSide, lane, anchors.end)
-    const first = findGridPath(anchors.start, startLane, obstacles, avoidPoints)
-    const second = findGridPath(anchors.end, endLane, obstacles, avoidPoints)
+    const startLane = lanePoint(options.preferredSide, lane, startLead)
+    const endLane = lanePoint(options.preferredSide, lane, endLead)
+    const routingObstacles: Obstacle[] = [
+      ...obstacles,
+      { ...source, margin: ANCHOR_CLEARANCE },
+      { ...target, margin: ANCHOR_CLEARANCE },
+    ]
+    const first = findGridPath(startLead, startLane, routingObstacles, avoidPoints)
+    const second = findGridPath(endLead, endLane, routingObstacles, avoidPoints)
 
     if (first && second) {
-      return routeFromPoints(simplify([...first, ...second.slice().reverse()]))
+      const lanePoints = simplify([...first, ...second.slice().reverse()])
+      raw = routeFromPoints([anchors.start, ...lanePoints, anchors.end], false)
     }
   }
 
   if (
+    !raw &&
     segmentClear(anchors.start, anchors.end, blockedRects) &&
     segmentClearPoints(anchors.start, anchors.end, avoidPoints)
   ) {
-    return directRoute(anchors.start, anchors.end)
+    raw = directRoute(anchors.start, anchors.end)
   }
 
-  const path = findGridPath(anchors.start, anchors.end, obstacles, avoidPoints)
-  return path ? routeFromPoints(path) : null
+  if (!raw) {
+    const path = findGridPath(anchors.start, anchors.end, obstacles, avoidPoints)
+    if (path) raw = routeFromPoints(path)
+  }
+
+  if (!raw) return null
+
+  return {
+    ...raw,
+    startSide,
+    endSide,
+  }
 }

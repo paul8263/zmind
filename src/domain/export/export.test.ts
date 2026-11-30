@@ -115,10 +115,47 @@ describe('SVG export', () => {
 
     expect(rendered.svg).toContain('id="zmind-arrow-start-r1"')
     expect(rendered.svg).toContain('id="zmind-arrow-end-r1"')
-    expect(rendered.svg).toContain('orient="auto-start-reverse"')
+    expect(rendered.svg).toMatch(/<marker id="zmind-arrow-start-r1"[^>]*orient="-?\d+(\.\d+)?"/)
+    expect(rendered.svg).toMatch(/<marker id="zmind-arrow-end-r1"[^>]*orient="-?\d+(\.\d+)?"/)
     expect(rendered.svg).toContain('markerUnits="userSpaceOnUse"')
     expect(rendered.svg).toContain('marker-start="url(#zmind-arrow-start-r1)"')
     expect(rendered.svg).toContain('marker-end="url(#zmind-arrow-end-r1)"')
+    expect(rendered.svg.indexOf('data-relationship-id="r1"')).toBeGreaterThan(
+      rendered.svg.indexOf('data-node-id="'),
+    )
+  })
+
+  it('exports bezier and orthogonal relationship paths', () => {
+    const doc = makeDocument()
+    const child = doc.root.children[0]
+    doc.relationships = [
+      {
+        id: 'r1',
+        fromId: doc.root.id,
+        toId: child.id,
+        style: { line: 'bezier' },
+        anchors: {
+          from: { side: 'right', position: 0.5 },
+          to: { side: 'right', position: 0.5 },
+        },
+        controls: {
+          from: { dx: 40, dy: 0 },
+          to: { dx: 40, dy: 0 },
+        },
+      },
+    ]
+
+    const bezier = renderDocumentSvg(doc, resolveTheme('classic'))
+    expect(bezier.svg).toMatch(/data-relationship-id="r1"><path d="[^"]*C /)
+
+    doc.relationships[0].style = { line: 'orthogonal' }
+    const orthogonal = renderDocumentSvg(doc, resolveTheme('classic'))
+    const path = orthogonal.svg.match(
+      /data-relationship-id="r1"><path d="([^"]+)"/,
+    )?.[1]
+
+    expect(path).toBeTruthy()
+    expect(path).not.toContain('L')
   })
 })
 

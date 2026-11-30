@@ -74,6 +74,21 @@ export interface TopicNode {
   meta?: Record<string, unknown>
 }
 
+export type RelationshipLineType = 'straight' | 'bezier' | 'polyline' | 'orthogonal'
+
+export type RelationshipAnchorSide = 'left' | 'right' | 'top' | 'bottom'
+
+export interface RelationshipAnchor {
+  side: RelationshipAnchorSide
+  /** 0..1 along the edge: top→bottom for left/right, left→right for top/bottom */
+  position: number
+}
+
+export interface RelationshipControlOffset {
+  dx: number
+  dy: number
+}
+
 export interface Relationship {
   id: string
   fromId: string
@@ -84,6 +99,15 @@ export interface Relationship {
     width?: number
     dashed?: boolean
     arrow?: 'target' | 'both' | 'none'
+    line?: RelationshipLineType
+  }
+  anchors?: {
+    from?: RelationshipAnchor
+    to?: RelationshipAnchor
+  }
+  controls?: {
+    from?: RelationshipControlOffset
+    to?: RelationshipControlOffset
   }
 }
 
