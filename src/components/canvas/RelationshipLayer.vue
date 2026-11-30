@@ -8,11 +8,13 @@ const props = defineProps<{
   relationships: RelationshipLayout[]
   bounds: Rect
   selectedId?: string | null
+  editingId?: string | null
   scale: number
 }>()
 
 const emit = defineEmits<{
   select: [id: string]
+  edit: [id: string]
   handleDown: [
     payload: {
       id: string
@@ -212,9 +214,10 @@ function onHandleDown(id: string, handle: RelationshipHandleKind, event: Pointer
         @pointerenter="hoveredId = relationship.id"
         @pointerleave="onPointerLeave(relationship.id)"
         @pointerdown.stop="emit('select', relationship.id)"
+        @dblclick.stop="emit('edit', relationship.id)"
       />
       <text
-        v-if="relationship.label"
+        v-if="relationship.label && relationship.id !== editingId"
         :x="relationship.labelX"
         :y="relationship.labelY"
         :fill="relationship.color"

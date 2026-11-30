@@ -66,6 +66,7 @@ import BoundaryLayer from './BoundaryLayer.vue'
 import ConnectionLayer from './ConnectionLayer.vue'
 import EmptyCanvasState from './EmptyCanvasState.vue'
 import GuideLayer from './GuideLayer.vue'
+import RelationshipLabelEditor from './RelationshipLabelEditor.vue'
 import RelationshipLayer from './RelationshipLayer.vue'
 import SearchBar from '../search/SearchBar.vue'
 import SummaryLayer from './SummaryLayer.vue'
@@ -140,6 +141,7 @@ const containerRef = ref<HTMLDivElement | null>(null)
 const drag = ref<DragState | null>(null)
 const marquee = ref<MarqueeState | null>(null)
 const relationshipDrag = ref<RelationshipDragState | null>(null)
+const editingRelationshipId = ref<string | null>(null)
 const dropPreview = shallowRef<DropPreview | null>(null)
 let previewKey: string | null = null
 const previewCache = new Map<string, DropPreview | null>()
@@ -217,6 +219,11 @@ const selectedBoundaryId = computed(() =>
 const selectedRelationshipId = computed(() =>
   docStore.selectionKind === 'relationship' ? docStore.selectedEntityId : null,
 )
+const editingRelationship = computed(() => {
+  const id = editingRelationshipId.value
+  if (!id) return null
+  return layout.value.relationships.find((item) => item.id === id) ?? null
+})
 const selectedSummaryId = computed(() =>
   docStore.selectionKind === 'summary' ? docStore.selectedEntityId : null,
 )
@@ -891,7 +898,7 @@ function dismissTransientOverlay(): boolean {
 function onBackgroundPointerDown(event: PointerEvent) {
   closeContextMenu()
   if (event.button !== 0 && event.button !== 1) return
-  if (docStore.editingNodeId || drag.value || relationshipDrag.value || shortcutsOpen.value) return
+  if (docStore.editingNodeId || editingRelationshipId.value || drag.value || relationshipDrag.value || shortcutsOpen.value) return
   if (isEditableTarget(event.target)) return
   if (event.button === 0 && dismissTransientOverlay()) return
 
@@ -1322,6 +1329,8 @@ function onKeyDown(event: KeyboardEvent) {
     return
   }
 
+  if (editingRelationshipId.value) return
+
   if (drag.value?.active) {
     if (event.key === 'Escape') {
       event.preventDefault()
@@ -1563,6 +1572,22 @@ function onSelectEntity(kind: 'relationship' | 'boundary' | 'summary', id: strin
   containerRef.value?.focus({ preventScroll: true })
 }
 
+function onRelationshipEdit(id: string) {
+  docStore.selectEntity('relationship', id)
+  editingRelationshipId.value = id
+}
+
+function commitRelationshipLabel(id: string, label: string) {
+  docStore.updateRelationship(id, { label })
+  editingRelationshipId.value = null
+  containerRef.value?.focus({ preventScroll: true })
+}
+
+function cancelRelationshipLabel() {
+  editingRelationshipId.value = null
+  containerRef.value?.focus({ preventScroll: true })
+}
+
 function onOpenNotes(id: string) {
   docStore.select(id)
   uiStore.openNotes()
@@ -1602,6 +1627,7 @@ watch(
   () => docStore.activeSheetId,
   (sheetId, previousId) => {
     if (previousId) viewportStore.remember(previousId)
+    editingRelationshipId.value = null
     closeContextMenu()
     searchStore.close()
     if (!viewportStore.recall(sheetId)) nextTick(() => fitToView())
@@ -1610,7 +1636,10 @@ watch(
 
 watch(
   () => docStore.workbook.id,
-  () => searchStore.close(),
+  () => {
+    editingRelationshipId.value = null
+    searchStore.close()
+  },
 )
 
 watch([() => uiStore.outlineOpen, () => uiStore.inspectorOpen], () => nextTick(() => fitToView()))
@@ -1706,10 +1735,31 @@ onBeforeUnmount(() => {
         :relationships="renderLayout.relationships"
         :bounds="activeLayout.bounds"
         :selected-id="selectedRelationshipId"
+        :editing-id="editingRelationshipId"
         :scale="viewportStore.scale"
         @select="onSelectEntity('relationship', $event)"
+        @edit="onRelationshipEdit"
         @handle-down="onRelationshipHandleDown"
       />
+
+      <div
+        v-if="editingRelationship"
+        class="absolute z-20"
+        :style="{
+          left: `${editingRelationship.labelX}px`,
+          top: `${editingRelationship.labelY}px`,
+          transform: 'translate(-50%, -50%)',
+        }"
+        data-relationship-label-editor-wrapper
+      >
+        <RelationshipLabelEditor
+          :key="editingRelationship.id"
+          :value="editingRelationship.label ?? ''"
+          :color="editingRelationship.color"
+          @commit="commitRelationshipLabel(editingRelationship.id, $event)"
+          @cancel="cancelRelationshipLabel"
+        />
+      </div>
 
       <div
         v-if="dropPlaceholderStyle"

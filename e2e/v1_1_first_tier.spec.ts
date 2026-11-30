@@ -225,6 +225,35 @@ test('changes relationship color with the shared color picker', async ({ page })
   await expect(page.locator('[data-color-popover="relationshipColor"]')).toHaveCount(0)
 })
 
+test('edits a relationship label by double-clicking the line', async ({ page }) => {
+  await createRelationship(page)
+
+  const point = await page.locator('[data-relationship-hit]').first().evaluate((element) => {
+    const path = element as SVGPathElement
+    const position = path.getPointAtLength(path.getTotalLength() / 2)
+    const matrix = path.getScreenCTM()
+    if (!matrix) return null
+    const screen = new DOMPoint(position.x, position.y).matrixTransform(matrix)
+    return { x: screen.x, y: screen.y }
+  })
+  if (!point) throw new Error('missing relationship hit point')
+
+  await page.mouse.dblclick(point.x, point.y)
+  const editor = page.locator('[data-relationship-label-editor]')
+  await expect(editor).toBeVisible()
+  await editor.fill('重要关系')
+  await editor.press('Enter')
+
+  await expect(page.locator('[data-relationship-id] text')).toHaveText('重要关系')
+  await expect(editor).toHaveCount(0)
+
+  await page.mouse.dblclick(point.x, point.y)
+  await expect(editor).toBeVisible()
+  await editor.fill('不要保存')
+  await editor.press('Escape')
+  await expect(page.locator('[data-relationship-id] text')).toHaveText('重要关系')
+})
+
 test('shows relationship handles only after selection and highlights on hover', async ({
   page,
 }) => {
