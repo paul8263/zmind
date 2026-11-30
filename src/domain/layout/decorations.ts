@@ -6,7 +6,7 @@ import type {
   RelationshipLayout,
   SummaryLayout,
 } from './logical'
-import { routeRelationship } from './relationship-route'
+import { routeRelationship, sampleRoutePoints, type RelationshipSide } from './relationship-route'
 import type { MindMapSheet } from '@/domain/model/types'
 import type { MindMapTheme } from '@/domain/theme'
 
@@ -130,6 +130,45 @@ function edgeAnchors(from: LayoutNode, to: LayoutNode) {
   }
 }
 
+function preferredSideFor(
+  sheet: MindMapSheet,
+  layout: LayoutResult,
+  from: LayoutNode,
+  to: LayoutNode,
+): RelationshipSide | undefined {
+  switch (sheet.structure) {
+    case 'logic-right':
+    case 'bracket':
+      return 'right'
+    case 'logic-left':
+      return 'left'
+    case 'org-down':
+      return 'bottom'
+    case 'fishbone':
+      return 'top'
+    case 'timeline':
+      return 'bottom'
+    case 'logic-both':
+    case 'mind-map': {
+      const root = layout.byId.get(sheet.root.id)
+      if (!root) return undefined
+
+      const rootX = root.x + root.width / 2
+      const fromX = from.x + from.width / 2
+      const toX = to.x + to.width / 2
+      if (fromX >= rootX && toX >= rootX) return 'right'
+      if (fromX <= rootX && toX <= rootX) return 'left'
+
+      const rootY = root.y + root.height / 2
+      const fromY = from.y + from.height / 2
+      const toY = to.y + to.height / 2
+      return (fromY + toY) / 2 >= rootY ? 'bottom' : 'top'
+    }
+    default:
+      return undefined
+  }
+}
+
 function layoutRelationships(
   sheet: MindMapSheet,
   layout: LayoutResult,
@@ -153,6 +192,9 @@ function layoutRelationships(
     })),
   ]
 
+  const connectionSamples = layout.connections.flatMap((connection) => connection.samples)
+  const routedSamples: Array<{ x: number; y: number }> = []
+
   return sheet.relationships.flatMap((relationship) => {
     const from = layout.byId.get(relationship.fromId)
     const to = layout.byId.get(relationship.toId)
@@ -162,10 +204,15 @@ function layoutRelationships(
       { x: from.x, y: from.y, width: from.width, height: from.height },
       { x: to.x, y: to.y, width: to.width, height: to.height },
       obstacles.filter((obstacle) => obstacle.id !== from.id && obstacle.id !== to.id),
+      {
+        preferredSide: preferredSideFor(sheet, layout, from, to),
+        avoidPoints: [...connectionSamples, ...routedSamples],
+      },
     )
     const color = relationship.style?.color ?? theme.branchPalette[0] ?? theme.rootFill
 
     if (route) {
+      routedSamples.push(...sampleRoutePoints(route.points))
       return [
         {
           id: relationship.id,

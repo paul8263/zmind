@@ -66,4 +66,17 @@ describe('relationship routing', () => {
     expect(route.labelY).toBeGreaterThanOrEqual(route.bounds.y)
     expect(route.labelY).toBeLessThanOrEqual(route.bounds.y + route.bounds.height)
   })
+
+  it('routes on the preferred outer side', () => {
+    const source = { x: 0, y: 0, width: 100, height: 40 }
+    const target = { x: 300, y: 100, width: 100, height: 40 }
+
+    const right = routeRelationship(source, target, [], { preferredSide: 'right' })
+    expect(right).not.toBeNull()
+    expect(Math.max(...(right?.points.map((point) => point.x) ?? [0]))).toBeGreaterThan(400)
+
+    const bottom = routeRelationship(source, target, [], { preferredSide: 'bottom' })
+    expect(bottom).not.toBeNull()
+    expect(Math.max(...(bottom?.points.map((point) => point.y) ?? [0]))).toBeGreaterThan(140)
+  })
 })

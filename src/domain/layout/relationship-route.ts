@@ -10,12 +10,19 @@ export interface RouteRect {
   height: number
 }
 
+export type RelationshipSide = 'left' | 'right' | 'top' | 'bottom'
+
 export interface RelationshipRoute {
   path: string
   points: RoutePoint[]
   labelX: number
   labelY: number
   bounds: RouteRect
+}
+
+export interface RelationshipRouteOptions {
+  preferredSide?: RelationshipSide
+  avoidPoints?: RoutePoint[]
 }
 
 interface Obstacle extends RouteRect {
@@ -31,6 +38,7 @@ const DIRECTIONS = [
 
 const TURN_PENALTY = 0.8
 const MAX_ITERATIONS = 200_000
+const LANE_MARGIN = 20
 
 function inflate(rect: RouteRect, margin: number): RouteRect {
   return {
@@ -65,19 +73,51 @@ function segmentClear(start: RoutePoint, end: RoutePoint, rects: RouteRect[]): b
   return true
 }
 
-function directRoute(start: RoutePoint, end: RoutePoint): RelationshipRoute {
-  return {
-    path: `M ${start.x} ${start.y} L ${end.x} ${end.y}`,
-    points: [start, end],
-    labelX: (start.x + end.x) / 2,
-    labelY: (start.y + end.y) / 2,
-    bounds: {
-      x: Math.min(start.x, end.x) - 16,
-      y: Math.min(start.y, end.y) - 16,
-      width: Math.abs(end.x - start.x) + 32,
-      height: Math.abs(end.y - start.y) + 32,
-    },
+function segmentClearPoints(
+  start: RoutePoint,
+  end: RoutePoint,
+  points: RoutePoint[],
+  radius = 8,
+): boolean {
+  if (points.length === 0) return true
+
+  const steps = Math.max(2, Math.ceil(Math.hypot(end.x - start.x, end.y - start.y) / 6))
+  for (let index = 0; index <= steps; index += 1) {
+    const ratio = index / steps
+    const point = {
+      x: start.x + (end.x - start.x) * ratio,
+      y: start.y + (end.y - start.y) * ratio,
+    }
+    if (
+      points.some(
+        (avoid) =>
+          Math.abs(avoid.x - point.x) <= radius && Math.abs(avoid.y - point.y) <= radius,
+      )
+    ) {
+      return false
+    }
   }
+
+  return true
+}
+
+export function sampleRoutePoints(points: RoutePoint[], step = 12): RoutePoint[] {
+  const samples: RoutePoint[] = []
+
+  for (let index = 1; index < points.length; index += 1) {
+    const start = points[index - 1]
+    const end = points[index]
+    const count = Math.max(1, Math.ceil(Math.hypot(end.x - start.x, end.y - start.y) / step))
+    for (let part = 0; part <= count; part += 1) {
+      const ratio = part / count
+      samples.push({
+        x: start.x + (end.x - start.x) * ratio,
+        y: start.y + (end.y - start.y) * ratio,
+      })
+    }
+  }
+
+  return samples
 }
 
 function edgeAnchors(source: RouteRect, target: RouteRect) {
@@ -102,6 +142,155 @@ function edgeAnchors(source: RouteRect, target: RouteRect) {
   return {
     start: { x: sourceCenter.x, y: dy >= 0 ? source.y + source.height : source.y },
     end: { x: targetCenter.x, y: dy >= 0 ? target.y : target.y + target.height },
+  }
+}
+
+function sideAnchors(
+  source: RouteRect,
+  target: RouteRect,
+  side: RelationshipSide,
+) {
+  const sourceCenter = {
+    x: source.x + source.width / 2,
+    y: source.y + source.height / 2,
+  }
+  const targetCenter = {
+    x: target.x + target.width / 2,
+    y: target.y + target.height / 2,
+  }
+
+  switch (side) {
+    case 'right':
+      return {
+        start: { x: source.x + source.width, y: sourceCenter.y },
+        end: { x: target.x + target.width, y: targetCenter.y },
+      }
+    case 'left':
+      return {
+        start: { x: source.x, y: sourceCenter.y },
+        end: { x: target.x, y: targetCenter.y },
+      }
+    case 'top':
+      return {
+        start: { x: sourceCenter.x, y: source.y },
+        end: { x: targetCenter.x, y: target.y },
+      }
+    case 'bottom':
+      return {
+        start: { x: sourceCenter.x, y: source.y + source.height },
+        end: { x: targetCenter.x, y: target.y + target.height },
+      }
+  }
+}
+
+function laneFor(side: RelationshipSide, rects: RouteRect[]): number {
+  switch (side) {
+    case 'right':
+      return Math.max(...rects.map((rect) => rect.x + rect.width)) + LANE_MARGIN
+    case 'left':
+      return Math.min(...rects.map((rect) => rect.x)) - LANE_MARGIN
+    case 'top':
+      return Math.min(...rects.map((rect) => rect.y)) - LANE_MARGIN
+    case 'bottom':
+      return Math.max(...rects.map((rect) => rect.y + rect.height)) + LANE_MARGIN
+  }
+}
+
+function lanePoint(
+  side: RelationshipSide,
+  lane: number,
+  point: RoutePoint,
+): RoutePoint {
+  if (side === 'left' || side === 'right') return { x: lane, y: point.y }
+  return { x: point.x, y: lane }
+}
+
+function simplify(points: RoutePoint[]): RoutePoint[] {
+  const result: RoutePoint[] = []
+
+  for (const point of points) {
+    const last = result[result.length - 1]
+    if (last && Math.abs(last.x - point.x) < 0.01 && Math.abs(last.y - point.y) < 0.01) {
+      continue
+    }
+    result.push(point)
+  }
+
+  let index = 1
+  while (index < result.length - 1) {
+    const previous = result[index - 1]
+    const current = result[index]
+    const next = result[index + 1]
+    const collinearX =
+      Math.abs(previous.x - current.x) < 0.01 && Math.abs(current.x - next.x) < 0.01
+    const collinearY =
+      Math.abs(previous.y - current.y) < 0.01 && Math.abs(current.y - next.y) < 0.01
+
+    if (collinearX || collinearY) result.splice(index, 1)
+    else index += 1
+  }
+
+  return result
+}
+
+function pathString(points: RoutePoint[]): string {
+  let path = ''
+
+  for (let index = 0; index < points.length; index += 1) {
+    const point = points[index]
+    const previous = points[index - 1]
+    if (index === 0) {
+      path = `M ${point.x} ${point.y}`
+    } else if (previous && Math.abs(previous.y - point.y) < 0.01) {
+      path += ` H ${point.x}`
+    } else if (previous && Math.abs(previous.x - point.x) < 0.01) {
+      path += ` V ${point.y}`
+    } else {
+      path += ` L ${point.x} ${point.y}`
+    }
+  }
+
+  return path
+}
+
+function directRoute(start: RoutePoint, end: RoutePoint): RelationshipRoute {
+  return routeFromPoints([start, end])
+}
+
+function routeFromPoints(points: RoutePoint[]): RelationshipRoute {
+  const simplified = simplify(points)
+  let labelX = simplified[0].x
+  let labelY = simplified[0].y
+  let longest = 0
+
+  for (let index = 1; index < simplified.length; index += 1) {
+    const previous = simplified[index - 1]
+    const current = simplified[index]
+    const length = Math.abs(current.x - previous.x) + Math.abs(current.y - previous.y)
+    if (length > longest) {
+      longest = length
+      labelX = (previous.x + current.x) / 2
+      labelY = (previous.y + current.y) / 2
+    }
+  }
+
+  return {
+    path: pathString(simplified),
+    points: simplified,
+    labelX,
+    labelY,
+    bounds: {
+      x: Math.min(...simplified.map((point) => point.x)) - 16,
+      y: Math.min(...simplified.map((point) => point.y)) - 16,
+      width:
+        Math.max(...simplified.map((point) => point.x)) -
+        Math.min(...simplified.map((point) => point.x)) +
+        32,
+      height:
+        Math.max(...simplified.map((point) => point.y)) -
+        Math.min(...simplified.map((point) => point.y)) +
+        32,
+    },
   }
 }
 
@@ -163,66 +352,13 @@ class MinHeap {
   }
 }
 
-function simplify(points: RoutePoint[]): RoutePoint[] {
-  const result: RoutePoint[] = []
-
-  for (const point of points) {
-    const last = result[result.length - 1]
-    if (last && Math.abs(last.x - point.x) < 0.01 && Math.abs(last.y - point.y) < 0.01) {
-      continue
-    }
-    result.push(point)
-  }
-
-  let index = 1
-  while (index < result.length - 1) {
-    const previous = result[index - 1]
-    const current = result[index]
-    const next = result[index + 1]
-    const collinearX =
-      Math.abs(previous.x - current.x) < 0.01 && Math.abs(current.x - next.x) < 0.01
-    const collinearY =
-      Math.abs(previous.y - current.y) < 0.01 && Math.abs(current.y - next.y) < 0.01
-
-    if (collinearX || collinearY) result.splice(index, 1)
-    else index += 1
-  }
-
-  return result
-}
-
-function pathString(points: RoutePoint[]): string {
-  let path = ''
-
-  for (let index = 0; index < points.length; index += 1) {
-    const point = points[index]
-    const previous = points[index - 1]
-    if (index === 0) {
-      path = `M ${point.x} ${point.y}`
-    } else if (previous && Math.abs(previous.y - point.y) < 0.01) {
-      path += ` H ${point.x}`
-    } else if (previous && Math.abs(previous.x - point.x) < 0.01) {
-      path += ` V ${point.y}`
-    } else {
-      path += ` L ${point.x} ${point.y}`
-    }
-  }
-
-  return path
-}
-
-export function routeRelationship(
-  source: RouteRect,
-  target: RouteRect,
+function findGridPath(
+  start: RoutePoint,
+  end: RoutePoint,
   obstacles: Obstacle[],
-): RelationshipRoute | null {
-  const { start, end } = edgeAnchors(source, target)
+  avoidPoints: RoutePoint[] = [],
+): RoutePoint[] | null {
   const blockedRects = obstacles.map((obstacle) => inflate(obstacle, 14))
-
-  if (segmentClear(start, end, blockedRects)) {
-    return directRoute(start, end)
-  }
-
   const minX = Math.min(start.x, end.x, ...blockedRects.map((rect) => rect.x)) - 24
   const minY = Math.min(start.y, end.y, ...blockedRects.map((rect) => rect.y)) - 24
   const maxX =
@@ -280,6 +416,19 @@ export function routeRelationship(
     return null
   }
 
+  const penalty = new Uint8Array(cols * rows)
+  for (const point of avoidPoints) {
+    const origin = cellOf(point)
+    for (let dy = -1; dy <= 1; dy += 1) {
+      for (let dx = -1; dx <= 1; dx += 1) {
+        const row = origin.row + dy
+        const col = origin.col + dx
+        if (row < 0 || row >= rows || col < 0 || col >= cols) continue
+        penalty[row * cols + col] = 6
+      }
+    }
+  }
+
   const startCell = nearestFree(start)
   const endCell = nearestFree(end)
   if (startCell === null || endCell === null) return null
@@ -329,7 +478,10 @@ export function routeRelationship(
       if (blocked[nextCell]) continue
 
       const nextState = stateKey(nextCell, nextDirection)
-      const stepCost = 1 + (direction >= 0 && direction !== nextDirection ? TURN_PENALTY : 0)
+      const stepCost =
+        1 +
+        (direction >= 0 && direction !== nextDirection ? TURN_PENALTY : 0) +
+        penalty[nextCell]
       const tentative = (gScore.get(current) ?? Number.POSITIVE_INFINITY) + stepCost
       if (tentative >= (gScore.get(nextState) ?? Number.POSITIVE_INFINITY)) continue
 
@@ -354,42 +506,42 @@ export function routeRelationship(
     x: minX + ((cell % cols) + 0.5) * cellSize,
     y: minY + (Math.floor(cell / cols) + 0.5) * cellSize,
   }))
-  const points = simplify([start, ...centers, end])
-  if (points.length < 2) return null
 
-  let labelX = points[0].x
-  let labelY = points[0].y
-  let longest = 0
+  return simplify([start, ...centers, end])
+}
 
-  for (let index = 1; index < points.length; index += 1) {
-    const previous = points[index - 1]
-    const current = points[index]
-    const length = Math.abs(current.x - previous.x) + Math.abs(current.y - previous.y)
-    if (length > longest) {
-      longest = length
-      labelX = (previous.x + current.x) / 2
-      labelY = (previous.y + current.y) / 2
+export function routeRelationship(
+  source: RouteRect,
+  target: RouteRect,
+  obstacles: Obstacle[],
+  options: RelationshipRouteOptions = {},
+): RelationshipRoute | null {
+  const anchors = options.preferredSide
+    ? sideAnchors(source, target, options.preferredSide)
+    : edgeAnchors(source, target)
+  const blockedRects = obstacles.map((obstacle) => inflate(obstacle, 14))
+  const avoidPoints = options.avoidPoints ?? []
+
+  if (options.preferredSide) {
+    const allRects = [source, target, ...obstacles]
+    const lane = laneFor(options.preferredSide, allRects)
+    const startLane = lanePoint(options.preferredSide, lane, anchors.start)
+    const endLane = lanePoint(options.preferredSide, lane, anchors.end)
+    const first = findGridPath(anchors.start, startLane, obstacles, avoidPoints)
+    const second = findGridPath(anchors.end, endLane, obstacles, avoidPoints)
+
+    if (first && second) {
+      return routeFromPoints(simplify([...first, ...second.slice().reverse()]))
     }
   }
 
-  const bounds = {
-    x: Math.min(...points.map((point) => point.x)) - 16,
-    y: Math.min(...points.map((point) => point.y)) - 16,
-    width:
-      Math.max(...points.map((point) => point.x)) -
-      Math.min(...points.map((point) => point.x)) +
-      32,
-    height:
-      Math.max(...points.map((point) => point.y)) -
-      Math.min(...points.map((point) => point.y)) +
-      32,
+  if (
+    segmentClear(anchors.start, anchors.end, blockedRects) &&
+    segmentClearPoints(anchors.start, anchors.end, avoidPoints)
+  ) {
+    return directRoute(anchors.start, anchors.end)
   }
 
-  return {
-    path: pathString(points),
-    points,
-    labelX,
-    labelY,
-    bounds,
-  }
+  const path = findGridPath(anchors.start, anchors.end, obstacles, avoidPoints)
+  return path ? routeFromPoints(path) : null
 }

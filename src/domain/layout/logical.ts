@@ -40,6 +40,7 @@ export interface Connection {
   parentId: string
   childId: string
   path: string
+  samples: Array<{ x: number; y: number }>
   color: string
   width: number
   dasharray?: string
@@ -317,6 +318,54 @@ function connectionBounds(
   }
 }
 
+function sampleCubic(
+  start: { x: number; y: number },
+  control1: { x: number; y: number },
+  control2: { x: number; y: number },
+  end: { x: number; y: number },
+  steps = 18,
+) {
+  const samples: Array<{ x: number; y: number }> = []
+
+  for (let index = 0; index <= steps; index += 1) {
+    const t = index / steps
+    const inverse = 1 - t
+    samples.push({
+      x:
+        inverse ** 3 * start.x +
+        3 * inverse ** 2 * t * control1.x +
+        3 * inverse * t ** 2 * control2.x +
+        t ** 3 * end.x,
+      y:
+        inverse ** 3 * start.y +
+        3 * inverse ** 2 * t * control1.y +
+        3 * inverse * t ** 2 * control2.y +
+        t ** 3 * end.y,
+    })
+  }
+
+  return samples
+}
+
+function samplePolyline(points: Array<{ x: number; y: number }>, step = 12) {
+  const samples: Array<{ x: number; y: number }> = []
+
+  for (let index = 1; index < points.length; index += 1) {
+    const start = points[index - 1]
+    const end = points[index]
+    const count = Math.max(1, Math.ceil(Math.hypot(end.x - start.x, end.y - start.y) / step))
+    for (let part = 0; part <= count; part += 1) {
+      const ratio = part / count
+      samples.push({
+        x: start.x + (end.x - start.x) * ratio,
+        y: start.y + (end.y - start.y) * ratio,
+      })
+    }
+  }
+
+  return samples
+}
+
 function createConnection(parent: LayoutNode, child: LayoutNode, structure: Structure): Connection {
   const id = `${parent.id}->${child.id}`
   const lineStyle = child.node.style?.lineStyle
@@ -330,6 +379,10 @@ function createConnection(parent: LayoutNode, child: LayoutNode, structure: Stru
     const endX = child.x + child.width / 2
     const endY = child.y
     const curve = Math.max((endY - startY) * 0.4, 20)
+    const start = { x: startX, y: startY }
+    const control1 = { x: startX, y: startY + curve }
+    const control2 = { x: endX, y: endY - curve }
+    const end = { x: endX, y: endY }
 
     return {
       id,
@@ -338,8 +391,9 @@ function createConnection(parent: LayoutNode, child: LayoutNode, structure: Stru
       color,
       width,
       dasharray,
+      samples: sampleCubic(start, control1, control2, end),
       bounds: connectionBounds(startX, startY, endX, endY, curve),
-      path: `M ${startX} ${startY} C ${startX} ${startY + curve}, ${endX} ${endY - curve}, ${endX} ${endY}`,
+      path: `M ${startX} ${startY} C ${control1.x} ${control1.y}, ${control2.x} ${control2.y}, ${endX} ${endY}`,
     }
   }
 
@@ -351,6 +405,12 @@ function createConnection(parent: LayoutNode, child: LayoutNode, structure: Stru
 
   if (structure === 'bracket') {
     const midX = (startX + endX) / 2
+    const points = [
+      { x: startX, y: startY },
+      { x: midX, y: startY },
+      { x: midX, y: endY },
+      { x: endX, y: endY },
+    ]
 
     return {
       id,
@@ -360,6 +420,7 @@ function createConnection(parent: LayoutNode, child: LayoutNode, structure: Stru
       width,
       dasharray,
       kind: 'bracket',
+      samples: samplePolyline(points),
       bounds: connectionBounds(startX, startY, endX, endY, 0),
       path: `M ${startX} ${startY} H ${midX} V ${endY} H ${endX}`,
     }
@@ -374,12 +435,26 @@ function createConnection(parent: LayoutNode, child: LayoutNode, structure: Stru
       width,
       dasharray,
       kind: 'straight',
+      samples: samplePolyline([
+        { x: startX, y: startY },
+        { x: endX, y: endY },
+      ]),
       bounds: connectionBounds(startX, startY, endX, endY, 0),
       path: `M ${startX} ${startY} L ${endX} ${endY}`,
     }
   }
 
   const curve = Math.max(Math.abs(endX - startX) * 0.5, 24)
+  const control1 = {
+    x: leftward ? startX - curve : startX + curve,
+    y: startY,
+  }
+  const control2 = {
+    x: leftward ? endX + curve : endX - curve,
+    y: endY,
+  }
+  const start = { x: startX, y: startY }
+  const end = { x: endX, y: endY }
 
   return {
     id,
@@ -389,10 +464,11 @@ function createConnection(parent: LayoutNode, child: LayoutNode, structure: Stru
     width,
     dasharray,
     kind: 'curve',
+    samples: sampleCubic(start, control1, control2, end),
     bounds: connectionBounds(startX, startY, endX, endY, curve),
     path: leftward
-      ? `M ${startX} ${startY} C ${startX - curve} ${startY}, ${endX + curve} ${endY}, ${endX} ${endY}`
-      : `M ${startX} ${startY} C ${startX + curve} ${startY}, ${endX - curve} ${endY}, ${endX} ${endY}`,
+      ? `M ${startX} ${startY} C ${control1.x} ${control1.y}, ${control2.x} ${control2.y}, ${endX} ${endY}`
+      : `M ${startX} ${startY} C ${control1.x} ${control1.y}, ${control2.x} ${control2.y}, ${endX} ${endY}`,
   }
 }
 
