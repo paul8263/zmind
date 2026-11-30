@@ -189,29 +189,30 @@ export function renderDocumentSvg(
     .join('')
 
   const relationshipMarkers = layout.relationships
-
-    .map(
-      (relationship) =>
-        `<marker id="zmind-arrow-${escapeXml(relationship.id)}" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M 0 0 L 8 4 L 0 8 z" fill="${escapeXml(relationship.color)}"/></marker>`,
-    )
+    .map((relationship) => {
+      const id = escapeXml(relationship.id)
+      const color = escapeXml(relationship.color)
+      return `<marker id="zmind-arrow-end-${id}" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M 0 0 L 8 4 L 0 8 z" fill="${color}"/></marker><marker id="zmind-arrow-start-${id}" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M 0 0 L 8 4 L 0 8 z" fill="${color}"/></marker>`
+    })
     .join('')
 
   const relationships = layout.relationships
     .map((relationship) => {
-      const marker = `zmind-arrow-${relationship.id}`
-      const end =
+      const end = `zmind-arrow-end-${escapeXml(relationship.id)}`
+      const start = `zmind-arrow-start-${escapeXml(relationship.id)}`
+      const endMarker =
         relationship.arrow === 'target' || relationship.arrow === 'both'
-          ? ` marker-end="url(#${escapeXml(marker)})"`
+          ? ` marker-end="url(#${end})"`
           : ''
-      const start =
-        relationship.arrow === 'both' ? ` marker-start="url(#${escapeXml(marker)})"` : ''
+      const startMarker =
+        relationship.arrow === 'both' ? ` marker-start="url(#${start})"` : ''
       const dash = relationship.dasharray
         ? ` stroke-dasharray="${escapeXml(relationship.dasharray)}"`
         : ''
       const label = relationship.label
         ? `<text x="${number(relationship.labelX)}" y="${number(relationship.labelY)}" fill="${escapeXml(relationship.color)}" font-family="${escapeXml(FONT_FAMILY)}" font-size="11" text-anchor="middle" dominant-baseline="central" paint-order="stroke" stroke="${escapeXml(theme.canvasBg)}" stroke-width="4">${escapeXml(relationship.label)}</text>`
         : ''
-      return `<g data-relationship-id="${escapeXml(relationship.id)}"><path d="${escapeXml(relationship.path)}" fill="none" stroke="${escapeXml(relationship.color)}" stroke-width="${number(relationship.width)}"${dash}${end}${start} stroke-linecap="round" stroke-linejoin="round"/>${label}</g>`
+      return `<g data-relationship-id="${escapeXml(relationship.id)}"><path d="${escapeXml(relationship.path)}" fill="none" stroke="${escapeXml(relationship.color)}" stroke-width="${number(relationship.width)}"${dash}${endMarker}${startMarker} stroke-linecap="round" stroke-linejoin="round"/>${label}</g>`
     })
     .join('')
 

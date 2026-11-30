@@ -90,6 +90,31 @@ test('creates a relationship, a boundary and a summary', async ({ page }) => {
   await expect(page.locator('[data-summary-id]')).toHaveCount(1)
 })
 
+test('renders independent start and end arrows for relationships', async ({ page }) => {
+  const branches = page.locator('[data-node-id][data-depth="1"]')
+
+  await branches.nth(0).click()
+  await branches.nth(1).click({ modifiers: ['Control'] })
+  await branches.nth(0).click({ button: 'right' })
+  await page.locator('[data-context-item="relationship"]').click()
+
+  const path = page.locator('[data-relationship-id] path')
+  await expect(path).toHaveAttribute('marker-end', /zmind-arrow-end-/)
+  await expect(path).not.toHaveAttribute('marker-start', /./)
+
+  await page.locator('[data-entity-arrow]').selectOption('both')
+  await expect(path).toHaveAttribute('marker-start', /zmind-arrow-start-/)
+  await expect(path).toHaveAttribute('marker-end', /zmind-arrow-end-/)
+
+  const startMarker = page.locator('marker[id^="zmind-arrow-start-"]')
+  const endMarker = page.locator('marker[id^="zmind-arrow-end-"]')
+  await expect(startMarker).toHaveAttribute('orient', 'auto-start-reverse')
+  await expect(startMarker).toHaveAttribute('markerWidth', '8')
+  await expect(startMarker).toHaveAttribute('markerUnits', 'userSpaceOnUse')
+  await expect(endMarker).toHaveAttribute('orient', 'auto')
+  await expect(endMarker).toHaveAttribute('markerWidth', '8')
+})
+
 test('searches inside the outline and jumps to a match', async ({ page }) => {
   await page.locator('[data-toggle-outline]').click()
   await page.locator('[data-outline-search-toggle]').click()

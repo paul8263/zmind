@@ -98,6 +98,28 @@ describe('SVG export', () => {
     expect(rendered.svg).toContain('<image')
     expect(rendered.svg).toContain('data:image/png;base64,AAAA')
   })
+
+  it('uses independent start and end arrow markers', () => {
+    const doc = makeDocument()
+    const child = doc.root.children[0]
+    doc.relationships = [
+      {
+        id: 'r1',
+        fromId: doc.root.id,
+        toId: child.id,
+        style: { arrow: 'both' },
+      },
+    ]
+
+    const rendered = renderDocumentSvg(doc, resolveTheme('classic'))
+
+    expect(rendered.svg).toContain('id="zmind-arrow-start-r1"')
+    expect(rendered.svg).toContain('id="zmind-arrow-end-r1"')
+    expect(rendered.svg).toContain('orient="auto-start-reverse"')
+    expect(rendered.svg).toContain('markerUnits="userSpaceOnUse"')
+    expect(rendered.svg).toContain('marker-start="url(#zmind-arrow-start-r1)"')
+    expect(rendered.svg).toContain('marker-end="url(#zmind-arrow-end-r1)"')
+  })
 })
 
 describe('Markdown export', () => {

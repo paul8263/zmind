@@ -126,6 +126,7 @@ function removeCurrent() {
         <select
           :value="relationship.style?.arrow ?? 'target'"
           class="h-7 w-full rounded-md border border-border bg-background px-2 text-xs"
+          data-entity-arrow
           @change="updateRelationshipArrow"
         >
           <option value="target">{{ t('entity.arrowTarget') }}</option>

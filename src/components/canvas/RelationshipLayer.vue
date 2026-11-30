@@ -20,19 +20,30 @@ const emit = defineEmits<{
     aria-hidden="true"
   >
     <defs>
-      <marker
-        v-for="relationship in relationships"
-        :id="`zmind-arrow-${relationship.id}`"
-        :key="`marker-${relationship.id}`"
-        markerWidth="9"
-        markerHeight="9"
-        refX="8"
-        refY="4"
-        orient="auto"
-        markerUnits="strokeWidth"
-      >
-        <path d="M 0 0 L 8 4 L 0 8 z" :fill="relationship.color" />
-      </marker>
+      <template v-for="relationship in relationships" :key="`markers-${relationship.id}`">
+        <marker
+          :id="`zmind-arrow-end-${relationship.id}`"
+          markerWidth="8"
+          markerHeight="8"
+          refX="8"
+          refY="4"
+          orient="auto"
+          markerUnits="userSpaceOnUse"
+        >
+          <path d="M 0 0 L 8 4 L 0 8 z" :fill="relationship.color" />
+        </marker>
+        <marker
+          :id="`zmind-arrow-start-${relationship.id}`"
+          markerWidth="8"
+          markerHeight="8"
+          refX="8"
+          refY="4"
+          orient="auto-start-reverse"
+          markerUnits="userSpaceOnUse"
+        >
+          <path d="M 0 0 L 8 4 L 0 8 z" :fill="relationship.color" />
+        </marker>
+      </template>
     </defs>
 
     <g
@@ -48,12 +59,12 @@ const emit = defineEmits<{
         :stroke-dasharray="relationship.dasharray"
         :marker-end="
           relationship.arrow === 'target' || relationship.arrow === 'both'
-            ? `url(#zmind-arrow-${relationship.id})`
+            ? `url(#zmind-arrow-end-${relationship.id})`
             : undefined
         "
         :marker-start="
           relationship.arrow === 'both'
-            ? `url(#zmind-arrow-${relationship.id})`
+            ? `url(#zmind-arrow-start-${relationship.id})`
             : undefined
         "
         stroke-linecap="round"
