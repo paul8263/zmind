@@ -411,8 +411,10 @@ export function finishLayout(
           .filter((child): child is LayoutNode => Boolean(child))
   }
 
+  const firstLevelUsesGuides = structure === 'fishbone' || structure === 'timeline'
   const connections = nodes
     .filter((node) => node.parentId !== null)
+    .filter((node) => !(firstLevelUsesGuides && node.depth === 1))
     .map((node) =>
       createConnection(byId.get(node.parentId as string) as LayoutNode, node, structure),
     )

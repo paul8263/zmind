@@ -94,11 +94,13 @@ describe('logical layout', () => {
     const fishboneLayout = layoutDocument(fishbone)
     expect(fishboneLayout.guides.length).toBeGreaterThan(1)
     expect(fishboneLayout.nodes).toHaveLength(4)
+    expect(fishboneLayout.connections).toHaveLength(1)
 
     const timeline = makeDocument()
     timeline.structure = 'timeline'
     const timelineLayout = layoutDocument(timeline)
     expect(timelineLayout.guides.length).toBeGreaterThan(1)
+    expect(timelineLayout.connections).toHaveLength(1)
     expect(timelineLayout.connections.every((connection) => connection.kind === 'straight')).toBe(
       true,
     )
