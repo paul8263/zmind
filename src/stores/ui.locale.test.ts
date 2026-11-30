@@ -21,12 +21,23 @@ describe('ui locale detection', () => {
     expect(detectLocale(['zh-CN'])).toBe('zh')
     expect(detectLocale(['zh-TW'])).toBe('zh')
     expect(detectLocale(['zh-Hant-HK'])).toBe('zh')
+    expect(detectLocale(['zh-HK'])).toBe('zh')
+    expect(detectLocale(['zh-Hans'])).toBe('zh')
     expect(detectLocale(['zh'])).toBe('zh')
+    expect(detectLocale(['ZH-CN'])).toBe('zh')
   })
 
   it('detects non-Chinese systems', () => {
     expect(detectLocale(['en-US'])).toBe('en')
+    expect(detectLocale(['en-GB'])).toBe('en')
     expect(detectLocale(['ja-JP'])).toBe('en')
+    expect(detectLocale(['fr-FR'])).toBe('en')
+  })
+
+  it('prefers navigator.language as the system UI language', () => {
+    vi.stubGlobal('navigator', { language: 'zh-TW', languages: ['en-US'] })
+
+    expect(useUiStore().locale).toBe('zh')
   })
 
   it('picks the Chinese locale on first launch for Chinese systems', () => {

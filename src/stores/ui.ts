@@ -42,12 +42,14 @@ export function detectLocale(languages?: readonly string[]): Locale {
     languages ??
     (typeof navigator === 'undefined'
       ? []
-      : navigator.languages?.length
-        ? navigator.languages
-        : [navigator.language])
+      : navigator.language
+        ? [navigator.language]
+        : navigator.languages?.length
+          ? navigator.languages
+          : [navigator.language])
   const primary = preferred[0]
   if (!primary) return 'zh'
-  return /^zh(?:-|$)/i.test(primary) ? 'zh' : 'en'
+  return /^zh(?:[-_]|$)/i.test(primary) ? 'zh' : 'en'
 }
 
 function initialLocale(): Locale {

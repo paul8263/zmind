@@ -21,8 +21,47 @@ where
     })
 }
 
-fn build_menu<R: Runtime>(app: &tauri::AppHandle<R>, locale: &str) -> tauri::Result<Menu<R>> {
-    let english = locale == "en";
+#[cfg(windows)]
+fn system_ui_locale() -> String {
+    use windows::Win32::Globalization::{
+        GetUserDefaultUILanguage, LCIDToLocaleName, LOCALE_ALLOW_NEUTRAL_NAMES, MAX_LOCALE_NAME,
+    };
+
+    let lcid = unsafe { GetUserDefaultUILanguage() };
+    let mut name = [0u16; MAX_LOCALE_NAME as usize];
+    let length = unsafe {
+        LCIDToLocaleName(
+            lcid as u32,
+            Some(&mut name),
+            LOCALE_ALLOW_NEUTRAL_NAMES,
+        )
+    };
+
+    if length > 0 {
+        String::from_utf16_lossy(&name[..length as usize - 1])
+    } else {
+        String::new()
+    }
+}
+
+#[cfg(not(windows))]
+fn system_ui_locale() -> String {
+    String::new()
+}
+
+fn menu_locale_for(locale: &str) -> &'static str {
+    if locale.to_ascii_lowercase().starts_with("zh") {
+        "zh"
+    } else {
+        "en"
+    }
+}
+
+fn system_menu_locale() -> &'static str {
+    menu_locale_for(&system_ui_locale())
+}
+
+fn build_menu<R: Runtime>(app: &tauri::AppHandle<R>, locale: &str) -> tauri::Result<Menu<R>> {    let english = locale == "en";
     let file_label = if english { "File" } else { "文件" };
     let new_label = if english { "New" } else { "新建" };
     let open_label = if english { "Open…" } else { "打开…" };
@@ -179,7 +218,7 @@ pub fn run() {
             let pending = find_zmind_arg(std::env::args());
             app.manage(PendingOpenFile(Mutex::new(pending)));
 
-            let menu = build_menu(app.handle(), "zh")?;
+            let menu = build_menu(app.handle(), system_menu_locale())?;
             app.handle().set_menu(menu)?;
             Ok(())
         })
@@ -199,4 +238,30 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::menu_locale_for;
+
+    #[test]
+    fn maps_chinese_systems_to_the_chinese_menu() {
+        assert_eq!(menu_locale_for("zh-CN"), "zh");
+        assert_eq!(menu_locale_for("zh-TW"), "zh");
+        assert_eq!(menu_locale_for("zh-Hant-HK"), "zh");
+        assert_eq!(menu_locale_for("ZH-CN"), "zh");
+    }
+
+    #[test]
+    fn maps_other_systems_to_the_english_menu() {
+        assert_eq!(menu_locale_for("en-US"), "en");
+        assert_eq!(menu_locale_for("ja-JP"), "en");
+        assert_eq!(menu_locale_for(""), "en");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn reads_the_windows_ui_locale() {
+        assert!(!super::system_ui_locale().is_empty());
+    }
 }
