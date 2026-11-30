@@ -207,6 +207,8 @@ function layoutRelationships(
       {
         preferredSide: preferredSideFor(sheet, layout, from, to),
         avoidPoints: [...connectionSamples, ...routedSamples],
+        sourceHasChildren: from.node.children.length > 0,
+        targetHasChildren: to.node.children.length > 0,
       },
     )
     const color = relationship.style?.color ?? theme.branchPalette[0] ?? theme.rootFill

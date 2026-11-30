@@ -23,6 +23,8 @@ export interface RelationshipRoute {
 export interface RelationshipRouteOptions {
   preferredSide?: RelationshipSide
   avoidPoints?: RoutePoint[]
+  sourceHasChildren?: boolean
+  targetHasChildren?: boolean
 }
 
 interface Obstacle extends RouteRect {
@@ -149,6 +151,8 @@ function sideAnchors(
   source: RouteRect,
   target: RouteRect,
   side: RelationshipSide,
+  sourceHasChildren = false,
+  targetHasChildren = false,
 ) {
   const sourceCenter = {
     x: source.x + source.width / 2,
@@ -160,11 +164,19 @@ function sideAnchors(
   }
 
   switch (side) {
-    case 'right':
+    case 'right': {
+      const sourceOffset = sourceHasChildren
+        ? Math.min(14, Math.max(0, source.height / 2 - 4))
+        : 0
+      const targetOffset = targetHasChildren
+        ? Math.min(14, Math.max(0, target.height / 2 - 4))
+        : 0
+
       return {
-        start: { x: source.x + source.width, y: sourceCenter.y },
-        end: { x: target.x + target.width, y: targetCenter.y },
+        start: { x: source.x + source.width, y: sourceCenter.y + sourceOffset },
+        end: { x: target.x + target.width, y: targetCenter.y + targetOffset },
       }
+    }
     case 'left':
       return {
         start: { x: source.x, y: sourceCenter.y },
@@ -517,7 +529,13 @@ export function routeRelationship(
   options: RelationshipRouteOptions = {},
 ): RelationshipRoute | null {
   const anchors = options.preferredSide
-    ? sideAnchors(source, target, options.preferredSide)
+    ? sideAnchors(
+        source,
+        target,
+        options.preferredSide,
+        options.sourceHasChildren,
+        options.targetHasChildren,
+      )
     : edgeAnchors(source, target)
   const blockedRects = obstacles.map((obstacle) => inflate(obstacle, 14))
   const avoidPoints = options.avoidPoints ?? []

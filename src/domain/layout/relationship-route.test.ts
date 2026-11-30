@@ -79,4 +79,20 @@ describe('relationship routing', () => {
     expect(bottom).not.toBeNull()
     expect(Math.max(...(bottom?.points.map((point) => point.y) ?? [0]))).toBeGreaterThan(140)
   })
+
+  it('offsets right-side anchors away from the collapse button', () => {
+    const source = { x: 0, y: 0, width: 100, height: 38 }
+    const target = { x: 300, y: 0, width: 100, height: 38 }
+
+    const route = routeRelationship(source, target, [], {
+      preferredSide: 'right',
+      sourceHasChildren: true,
+      targetHasChildren: true,
+    })
+    expect(route).not.toBeNull()
+    if (!route) return
+
+    expect(route.points[0].y).toBeGreaterThan(19 + 9)
+    expect(route.points[route.points.length - 1].y).toBeGreaterThan(19 + 9)
+  })
 })
