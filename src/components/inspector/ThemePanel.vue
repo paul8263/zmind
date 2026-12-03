@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { Plus, Trash2 } from '@lucide/vue'
-import { computed, reactive, ref } from 'vue'
+import { Pencil, Plus, Trash2 } from '@lucide/vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 
 import { useLayout } from '@/composables/useLayout'
 import {
@@ -19,6 +19,8 @@ const { theme } = useLayout()
 const { t, locale } = useI18n()
 
 const creating = ref(false)
+const editingId = ref<string | null>(null)
+const pendingDelete = ref<MindMapTheme | null>(null)
 const draftName = ref('')
 const draft = reactive({
   mode: 'light' as ThemeMode,
@@ -33,6 +35,9 @@ const draft = reactive({
 
 const builtinThemes = computed(() => themeStore.allThemes.filter((item) => item.builtin))
 const customThemes = computed(() => themeStore.allThemes.filter((item) => !item.builtin))
+const pendingDeleteName = computed(() =>
+  pendingDelete.value ? themeName(pendingDelete.value) : '',
+)
 
 function themeName(item: MindMapTheme) {
   return locale.value === 'en' ? item.name.en : item.name.zh
@@ -42,18 +47,34 @@ function selectTheme(item: MindMapTheme) {
   docStore.setTheme(item.id)
 }
 
+function loadDraft(item: MindMapTheme) {
+  draft.mode = item.mode
+  draft.canvasBg = item.canvasBg
+  draft.rootFill = item.rootFill
+  draft.rootText = item.rootText
+  draft.branchText = item.branchText
+  draft.nodeFill = item.nodeFill
+  draft.nodeText = item.nodeText
+  draft.palette = [...item.branchPalette].slice(0, 6)
+}
+
 function startCreate() {
-  const base = theme.value
+  editingId.value = null
   draftName.value = ''
-  draft.mode = base.mode
-  draft.canvasBg = base.canvasBg
-  draft.rootFill = base.rootFill
-  draft.rootText = base.rootText
-  draft.branchText = base.branchText
-  draft.nodeFill = base.nodeFill
-  draft.nodeText = base.nodeText
-  draft.palette = [...base.branchPalette].slice(0, 6)
+  loadDraft(theme.value)
   creating.value = true
+}
+
+function startEdit(item: MindMapTheme) {
+  editingId.value = item.id
+  draftName.value = themeName(item)
+  loadDraft(item)
+  creating.value = true
+}
+
+function cancelEdit() {
+  creating.value = false
+  editingId.value = null
 }
 
 function onDraftColor(
@@ -72,7 +93,7 @@ function saveCustom() {
   if (!name) return
 
   const custom: MindMapTheme = {
-    id: createCustomThemeId(),
+    id: editingId.value ?? createCustomThemeId(),
     name: { zh: name, en: name },
     mode: draft.mode,
     canvasBg: draft.canvasBg,
@@ -87,14 +108,33 @@ function saveCustom() {
 
   themeStore.addCustom(custom)
   docStore.setTheme(custom.id)
-  creating.value = false
+  cancelEdit()
 }
 
-function removeCustom(item: MindMapTheme) {
-  if (!window.confirm(t('theme.deleteConfirm'))) return
+function requestDelete(item: MindMapTheme) {
+  pendingDelete.value = item
+}
+
+function confirmDelete() {
+  const item = pendingDelete.value
+  pendingDelete.value = null
+  if (!item) return
+
   themeStore.removeCustom(item.id)
   if (docStore.doc.themeId === item.id) docStore.setTheme(DEFAULT_THEME_ID)
+  if (editingId.value === item.id) cancelEdit()
 }
+
+function onKeydown(event: KeyboardEvent) {
+  if (!pendingDelete.value || event.key !== 'Escape') return
+
+  event.preventDefault()
+  event.stopPropagation()
+  pendingDelete.value = null
+}
+
+onMounted(() => window.addEventListener('keydown', onKeydown, true))
+onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
 </script>
 
 <template>
@@ -192,15 +232,30 @@ function removeCustom(item: MindMapTheme) {
               </span>
             </div>
           </button>
-          <button
-            type="button"
-            class="absolute top-1 right-1 flex size-5 items-center justify-center rounded bg-card/80 text-muted-foreground opacity-0 shadow-sm transition-opacity group-hover:opacity-100 hover:text-red-500"
-            :title="t('theme.delete')"
-            :aria-label="t('theme.delete')"
-            @click.stop="removeCustom(item)"
+          <div
+            class="absolute top-1 right-1 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
           >
-            <Trash2 class="size-3" />
-          </button>
+            <button
+              type="button"
+              class="flex size-5 items-center justify-center rounded bg-card/80 text-muted-foreground shadow-sm hover:text-sky-600"
+              :title="t('theme.edit')"
+              :aria-label="t('theme.edit')"
+              data-theme-edit
+              @click.stop="startEdit(item)"
+            >
+              <Pencil class="size-3" />
+            </button>
+            <button
+              type="button"
+              class="flex size-5 items-center justify-center rounded bg-card/80 text-muted-foreground shadow-sm hover:text-red-500"
+              :title="t('theme.delete')"
+              :aria-label="t('theme.delete')"
+              data-theme-delete
+              @click.stop="requestDelete(item)"
+            >
+              <Trash2 class="size-3" />
+            </button>
+          </div>
         </div>
       </div>
     </section>
@@ -219,8 +274,13 @@ function removeCustom(item: MindMapTheme) {
     <form
       v-else
       class="space-y-3 rounded-lg border border-border p-2.5"
+      data-theme-form
       @submit.prevent="saveCustom"
     >
+      <h4 class="text-xs font-semibold">
+        {{ editingId ? t('theme.editTitle') : t('theme.createTitle') }}
+      </h4>
+
       <label class="block space-y-1">
         <span class="block text-xs text-muted-foreground">{{ t('theme.name') }}</span>
         <input
@@ -324,16 +384,52 @@ function removeCustom(item: MindMapTheme) {
           :disabled="!draftName.trim()"
           data-theme-save
         >
-          {{ t('theme.save') }}
+          {{ editingId ? t('theme.saveChanges') : t('theme.save') }}
         </button>
         <button
           type="button"
           class="flex-1 rounded-md border border-border py-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-          @click="creating = false"
+          @click="cancelEdit"
         >
           {{ t('theme.cancel') }}
         </button>
       </div>
     </form>
+
+    <div
+      v-if="pendingDelete"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/20 p-6 backdrop-blur-[2px]"
+      data-theme-delete-dialog
+      role="dialog"
+      aria-modal="true"
+      :aria-label="t('theme.deleteTitle')"
+      @pointerdown.self="pendingDelete = null"
+      @wheel.stop
+    >
+      <div class="w-full max-w-sm rounded-xl border border-border bg-card p-5 shadow-2xl">
+        <h2 class="text-sm font-semibold">{{ t('theme.deleteTitle') }}</h2>
+        <p class="mt-2 text-xs text-muted-foreground">
+          {{ t('theme.deleteConfirm', { name: pendingDeleteName }) }}
+        </p>
+        <div class="mt-4 flex justify-end gap-2">
+          <button
+            type="button"
+            class="rounded-md border border-border px-3 py-1.5 text-xs hover:bg-accent"
+            data-theme-delete-cancel
+            @click="pendingDelete = null"
+          >
+            {{ t('app.cancel') }}
+          </button>
+          <button
+            type="button"
+            class="rounded-md bg-red-500 px-3 py-1.5 text-xs text-white hover:bg-red-600"
+            data-theme-delete-confirm
+            @click="confirmDelete"
+          >
+            {{ t('theme.delete') }}
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
