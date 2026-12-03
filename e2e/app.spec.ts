@@ -27,6 +27,26 @@ test('creates and edits a topic on the canvas', async ({ page }) => {
   await expect(canvas.getByText('E2E Topic')).toBeVisible()
 })
 
+test('centers the title editor vertically in the topic', async ({ page }) => {
+  const node = page.locator('[data-node-id][data-depth="1"]').first()
+  await node.dblclick()
+
+  const editor = page.locator('[data-node-editor]')
+  await expect(editor).toBeVisible()
+
+  await expect
+    .poll(async () => {
+      const nodeBox = await node.boundingBox()
+      const editorBox = await editor.boundingBox()
+      if (!nodeBox || !editorBox) return Number.POSITIVE_INFINITY
+
+      return Math.abs(
+        nodeBox.y + nodeBox.height / 2 - (editorBox.y + editorBox.height / 2),
+      )
+    })
+    .toBeLessThan(1)
+})
+
 test('edits a topic from the outline and syncs the canvas', async ({ page }) => {
   await page.locator('[data-toggle-outline]').click()
   const panel = page.locator('[data-outline-panel]')

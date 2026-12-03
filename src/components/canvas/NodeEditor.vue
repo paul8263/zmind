@@ -14,8 +14,17 @@ const value = ref(props.title)
 const textarea = ref<HTMLTextAreaElement | null>(null)
 let finished = false
 
+function resizeEditor() {
+  const element = textarea.value
+  if (!element) return
+
+  element.style.height = 'auto'
+  element.style.height = `${element.scrollHeight}px`
+}
+
 onMounted(async () => {
   await nextTick()
+  resizeEditor()
   textarea.value?.focus()
   textarea.value?.select()
 })
@@ -51,9 +60,11 @@ function onKeydown(event: KeyboardEvent) {
   <textarea
     ref="textarea"
     v-model="value"
-    class="h-full w-full cursor-text resize-none overflow-hidden border-0 bg-transparent p-0 outline-none select-text"
+    rows="1"
+    class="max-h-full w-full cursor-text resize-none overflow-hidden border-0 bg-transparent p-0 outline-none select-text"
     spellcheck="false"
     data-node-editor
+    @input="resizeEditor"
     @keydown="onKeydown"
     @blur="commit"
     @click.stop
