@@ -154,6 +154,19 @@ const isOrgDown = computed(() => docStore.doc.structure === 'org-down')
 const transformStyle = computed(() => ({
   transform: `translate(${viewportStore.x}px, ${viewportStore.y}px) scale(${viewportStore.scale})`,
 }))
+const interacting = ref(false)
+let interactionTimer: ReturnType<typeof setTimeout> | null = null
+watch(
+  () => [viewportStore.x, viewportStore.y, viewportStore.scale],
+  () => {
+    interacting.value = true
+    if (interactionTimer) clearTimeout(interactionTimer)
+    interactionTimer = setTimeout(() => {
+      interacting.value = false
+      interactionTimer = null
+    }, 200)
+  },
+)
 const zoomPercent = computed(() => Math.round(viewportStore.scale * 100))
 const visibleViewport = computed(() => {
   const { width, height } = canvasSize.value
@@ -169,6 +182,7 @@ const visibleViewport = computed(() => {
   }
 })
 const activeLayout = computed(() => dropPreview.value?.layout ?? layout.value)
+const layerBounds = computed(() => visibleViewport.value ?? activeLayout.value.bounds)
 const renderLayout = computed(() => {
   const viewport = visibleViewport.value
   if (!viewport) return activeLayout.value
@@ -1686,6 +1700,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('pointerdown', onWindowPointerDown)
   window.removeEventListener('blur', onWindowBlur)
   resizeObserver?.disconnect()
+  if (interactionTimer) clearTimeout(interactionTimer)
 })
 </script>
 
@@ -1707,20 +1722,21 @@ onBeforeUnmount(() => {
     @contextmenu="onCanvasContextMenu"
   >
     <div
-      class="absolute top-0 left-0 origin-top-left will-change-transform"
+      class="absolute top-0 left-0 origin-top-left"
+      :class="{ 'will-change-transform': interacting }"
       :style="transformStyle"
     >
       <BoundaryLayer
         :boundaries="renderLayout.boundaries"
-        :bounds="activeLayout.bounds"
+        :bounds="layerBounds"
         :selected-id="selectedBoundaryId"
         @select="onSelectEntity('boundary', $event)"
       />
-      <GuideLayer :guides="renderLayout.guides" :bounds="activeLayout.bounds" />
-      <ConnectionLayer :connections="renderLayout.connections" :bounds="activeLayout.bounds" />
+      <GuideLayer :guides="renderLayout.guides" :bounds="layerBounds" />
+      <ConnectionLayer :connections="renderLayout.connections" :bounds="layerBounds" />
       <SummaryLayer
         :summaries="renderLayout.summaries"
-        :bounds="activeLayout.bounds"
+        :bounds="layerBounds"
         :selected-id="selectedSummaryId"
         :theme="theme"
         @select="onSelectEntity('summary', $event)"
@@ -1751,7 +1767,7 @@ onBeforeUnmount(() => {
 
       <RelationshipLayer
         :relationships="renderLayout.relationships"
-        :bounds="activeLayout.bounds"
+        :bounds="layerBounds"
         :selected-id="selectedRelationshipId"
         :editing-id="editingRelationshipId"
         :scale="viewportStore.scale"

@@ -87,11 +87,22 @@ const layerBounds = computed(() => {
   }
 
   const padding = 24 / Math.max(0.2, props.scale)
+  const x = Math.max(minX - padding, props.bounds.x)
+  const y = Math.max(minY - padding, props.bounds.y)
+  const right = Math.min(
+    maxX + padding,
+    props.bounds.x + props.bounds.width,
+  )
+  const bottom = Math.min(
+    maxY + padding,
+    props.bounds.y + props.bounds.height,
+  )
+
   return {
-    x: minX - padding,
-    y: minY - padding,
-    width: maxX - minX + padding * 2,
-    height: maxY - minY + padding * 2,
+    x,
+    y,
+    width: Math.max(1, right - x),
+    height: Math.max(1, bottom - y),
   }
 })
 
@@ -127,7 +138,7 @@ function onHandleDown(id: string, handle: RelationshipHandleKind, event: Pointer
 
 <template>
   <svg
-    class="pointer-events-none absolute overflow-visible"
+    class="pointer-events-none absolute"
     :style="layerStyle"
     :width="layerBounds.width"
     :height="layerBounds.height"

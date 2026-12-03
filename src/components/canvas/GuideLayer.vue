@@ -9,9 +9,11 @@ defineProps<{
 
 <template>
   <svg
-    class="pointer-events-none absolute top-0 left-0 overflow-visible"
+    class="pointer-events-none absolute"
+    :style="{ left: `${bounds.x}px`, top: `${bounds.y}px` }"
     :width="bounds.width"
     :height="bounds.height"
+    :viewBox="`${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`"
     aria-hidden="true"
   >
     <line

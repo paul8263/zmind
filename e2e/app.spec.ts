@@ -263,6 +263,24 @@ test('culls offscreen nodes when zoomed in', async ({ page }) => {
     .toBeLessThan(13)
 })
 
+test('keeps svg layers sized to the viewport when zoomed in', async ({ page }) => {
+  const canvas = page.locator('[data-mindmap-canvas]')
+  await expect(canvas).toBeVisible()
+
+  const layer = canvas.locator(':scope > div > svg').first()
+  const before = await layer.boundingBox()
+  expect(before).not.toBeNull()
+
+  const zoomIn = page.getByRole('button', { name: '放大' })
+  for (let index = 0; index < 8; index += 1) {
+    await zoomIn.click()
+  }
+
+  const after = await layer.boundingBox()
+  expect(after).not.toBeNull()
+  expect(Math.abs((after?.width ?? 0) - (before?.width ?? 0))).toBeLessThan(2)
+})
+
 test('keeps overlay labels unselected while panning the canvas', async ({ page }) => {
   const canvas = page.locator('[data-mindmap-canvas]')
   const hint = canvas.getByText('Tab 子主题')

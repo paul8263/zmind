@@ -15,13 +15,33 @@ const emit = defineEmits<{
   select: [id: string]
 }>()
 
+function intersects(a: Rect, b: Rect): boolean {
+  return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y
+}
+
+const visibleSummaries = computed(() =>
+  props.summaries.filter(
+    (summary) =>
+      intersects(summary.bounds, props.bounds) ||
+      intersects(
+        {
+          x: summary.x,
+          y: summary.y,
+          width: summary.width,
+          height: summary.height,
+        },
+        props.bounds,
+      ),
+  ),
+)
+
 const layerBounds = computed(() => {
   let minX = props.bounds.x
   let minY = props.bounds.y
   let maxX = props.bounds.x + props.bounds.width
   let maxY = props.bounds.y + props.bounds.height
 
-  for (const summary of props.summaries) {
+  for (const summary of visibleSummaries.value) {
     minX = Math.min(minX, summary.bounds.x, summary.x)
     minY = Math.min(minY, summary.bounds.y, summary.y)
     maxX = Math.max(maxX, summary.bounds.x + summary.bounds.width, summary.x + summary.width)
@@ -55,7 +75,7 @@ const viewBox = computed(
 <template>
   <div class="pointer-events-none absolute top-0 left-0" :style="{ width: `${bounds.width}px` }">
     <svg
-      class="pointer-events-none absolute overflow-visible"
+      class="pointer-events-none absolute"
       :style="layerStyle"
       :width="layerBounds.width"
       :height="layerBounds.height"
@@ -63,7 +83,7 @@ const viewBox = computed(
       aria-hidden="true"
     >
       <path
-        v-for="summary in summaries"
+        v-for="summary in visibleSummaries"
         :key="`path-${summary.id}`"
         :d="summary.path"
         fill="none"
@@ -76,7 +96,7 @@ const viewBox = computed(
     </svg>
 
     <div
-      v-for="summary in summaries"
+      v-for="summary in visibleSummaries"
       :key="summary.id"
       class="pointer-events-auto absolute flex cursor-pointer items-center justify-center border-2 px-3 text-center text-xs shadow-sm"
       :class="
