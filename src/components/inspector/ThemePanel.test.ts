@@ -1,11 +1,13 @@
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it } from 'vitest'
+import { nextTick } from 'vue'
 
 import { DEFAULT_THEME_ID, type MindMapTheme } from '@/domain/theme'
 import { useDocumentStore } from '@/stores/document'
 import { useThemeStore } from '@/stores/theme'
 
+import InspectorColorRow from './InspectorColorRow.vue'
 import ThemePanel from './ThemePanel.vue'
 
 const CUSTOM_THEME: MindMapTheme = {
@@ -79,5 +81,53 @@ describe('ThemePanel', () => {
     expect(wrapper.find('input[type="color"]').exists()).toBe(false)
     expect(wrapper.find('[data-color-row="theme-canvas"]').exists()).toBe(true)
     expect(wrapper.findAll('[data-color-row^="theme-palette-"]')).toHaveLength(3)
+  })
+
+  it('previews color changes live and restores them on cancel', async () => {
+    const { themeStore, docStore, wrapper } = mountPanel()
+
+    await wrapper.get('[data-theme-edit]').trigger('click')
+    const row = wrapper
+      .findAllComponents(InspectorColorRow)
+      .find((item) => item.props('name') === 'theme-canvas')
+    row?.vm.$emit('change', '#123456')
+    await nextTick()
+
+    expect(themeStore.byId(CUSTOM_THEME.id).canvasBg).toBe('#123456')
+    expect(themeStore.previewTheme?.canvasBg).toBe('#123456')
+    expect(docStore.doc.themeId).toBe(CUSTOM_THEME.id)
+
+    await wrapper.get('[data-theme-cancel]').trigger('click')
+    await nextTick()
+
+    expect(themeStore.byId(CUSTOM_THEME.id).canvasBg).toBe(CUSTOM_THEME.canvasBg)
+    expect(themeStore.previewTheme).toBeNull()
+    expect(docStore.doc.themeId).toBe(CUSTOM_THEME.id)
+  })
+
+  it('switches the editor to another custom theme and closes it for a built-in theme', async () => {
+    const { themeStore, docStore, wrapper } = mountPanel()
+    themeStore.addCustom({
+      ...CUSTOM_THEME,
+      id: 'custom-second',
+      name: { zh: '第二主题', en: 'Second theme' },
+      canvasBg: '#eeeeee',
+    })
+    await nextTick()
+
+    await wrapper.get('[data-theme-edit]').trigger('click')
+    await wrapper.get('[data-theme-id="custom-second"] button').trigger('click')
+
+    expect((wrapper.get('[data-theme-name-input]').element as HTMLInputElement).value).toBe(
+      'Second theme',
+    )
+    expect(themeStore.previewTheme?.id).toBe('custom-second')
+    expect(docStore.doc.themeId).toBe('custom-second')
+
+    await wrapper.get('[data-theme-id="classic"]').trigger('click')
+
+    expect(wrapper.find('[data-theme-form]').exists()).toBe(false)
+    expect(themeStore.previewTheme).toBeNull()
+    expect(docStore.doc.themeId).toBe('classic')
   })
 })

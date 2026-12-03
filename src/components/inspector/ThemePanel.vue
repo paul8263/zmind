@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Pencil, Plus, Trash2 } from '@lucide/vue'
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 
 import { useLayout } from '@/composables/useLayout'
 import {
@@ -23,6 +23,7 @@ const { t, locale } = useI18n()
 
 const creating = ref(false)
 const editingId = ref<string | null>(null)
+const originalThemeId = ref<string | null>(null)
 const pendingDelete = ref<MindMapTheme | null>(null)
 const draftName = ref('')
 const draft = reactive({
@@ -47,7 +48,20 @@ function themeName(item: MindMapTheme) {
 }
 
 function selectTheme(item: MindMapTheme) {
-  docStore.setTheme(item.id)
+  if (!creating.value) {
+    docStore.setTheme(item.id)
+    return
+  }
+
+  if (item.builtin) {
+    cancelEdit()
+    docStore.setTheme(item.id)
+    return
+  }
+
+  if (editingId.value === item.id) return
+  cancelEdit()
+  startEdit(item)
 }
 
 function loadDraft(item: MindMapTheme) {
@@ -61,23 +75,56 @@ function loadDraft(item: MindMapTheme) {
   draft.palette = [...item.branchPalette].slice(0, 6)
 }
 
+function applyPreview() {
+  const id = editingId.value
+  if (!id) return
+
+  const committed = themeStore.customThemes.find((item) => item.id === id)
+  const name = draftName.value.trim() || (committed ? themeName(committed) : '')
+
+  themeStore.previewCustom({
+    id,
+    name: { zh: name, en: name },
+    mode: draft.mode,
+    canvasBg: draft.canvasBg,
+    rootFill: draft.rootFill,
+    rootText: draft.rootText,
+    branchText: draft.branchText,
+    nodeFill: draft.nodeFill,
+    nodeText: draft.nodeText,
+    branchPalette: [...draft.palette],
+    builtin: false,
+  })
+  if (docStore.doc.themeId !== id) docStore.setTheme(id)
+}
+
 function startCreate() {
   editingId.value = null
+  originalThemeId.value = null
   draftName.value = ''
   loadDraft(theme.value)
   creating.value = true
 }
 
 function startEdit(item: MindMapTheme) {
+  if (editingId.value === item.id) return
+  if (editingId.value) cancelEdit()
+
+  originalThemeId.value = docStore.doc.themeId
   editingId.value = item.id
   draftName.value = themeName(item)
   loadDraft(item)
   creating.value = true
+  applyPreview()
 }
 
 function cancelEdit() {
+  const original = originalThemeId.value
+  themeStore.clearPreview()
+  if (original) docStore.setTheme(original)
   creating.value = false
   editingId.value = null
+  originalThemeId.value = null
 }
 
 function onDraftColor(
@@ -111,7 +158,9 @@ function saveCustom() {
 
   themeStore.addCustom(custom)
   docStore.setTheme(custom.id)
-  cancelEdit()
+  creating.value = false
+  editingId.value = null
+  originalThemeId.value = null
 }
 
 function requestDelete(item: MindMapTheme) {
@@ -123,10 +172,35 @@ function confirmDelete() {
   pendingDelete.value = null
   if (!item) return
 
+  if (editingId.value === item.id) {
+    const original = originalThemeId.value
+    themeStore.clearPreview()
+    creating.value = false
+    editingId.value = null
+    originalThemeId.value = null
+    if (original) docStore.setTheme(original)
+  }
+
   themeStore.removeCustom(item.id)
   if (docStore.doc.themeId === item.id) docStore.setTheme(DEFAULT_THEME_ID)
-  if (editingId.value === item.id) cancelEdit()
 }
+
+watch(
+  () => [
+    draft.mode,
+    draft.canvasBg,
+    draft.rootFill,
+    draft.rootText,
+    draft.branchText,
+    draft.nodeFill,
+    draft.nodeText,
+    draft.palette.join('|'),
+    draftName.value,
+  ],
+  () => {
+    if (editingId.value) applyPreview()
+  },
+)
 
 function onKeydown(event: KeyboardEvent) {
   if (!pendingDelete.value || event.key !== 'Escape') return
@@ -394,6 +468,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
         <button
           type="button"
           class="flex-1 rounded-md border border-border py-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          data-theme-cancel
           @click="cancelEdit"
         >
           {{ t('theme.cancel') }}
