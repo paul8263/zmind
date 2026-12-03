@@ -10,6 +10,7 @@ import {
 } from '@/domain/model/package'
 import { safeParseWorkbook } from '@/domain/model/schema'
 import type { MindMapWorkbook } from '@/domain/model/types'
+import type { MindMapTheme } from '@/domain/theme'
 import { translate } from '@/i18n'
 import type { MessageKey } from '@/i18n/messages'
 import {
@@ -27,6 +28,7 @@ import {
 
 import { useAssetStore } from './assets'
 import { useDocumentStore } from './document'
+import { useThemeStore } from './theme'
 import { useUiStore } from './ui'
 
 const RECENT_STORAGE_KEY = 'zmind.recentFiles'
@@ -44,6 +46,7 @@ export interface RecoverySnapshot {
   savedAt: string
   workbook: MindMapWorkbook
   assets: Record<string, Uint8Array>
+  themes: MindMapTheme[]
 }
 
 type PendingAction = 'new' | 'open' | 'open-path' | 'exit' | 'replace-workbook'
@@ -83,6 +86,10 @@ function workbookFingerprint(workbook: MindMapWorkbook): string {
   )
 }
 
+function documentFingerprint(workbook: MindMapWorkbook, themes: MindMapTheme[]): string {
+  return `${workbookFingerprint(workbook)}\n${JSON.stringify(themes)}`
+}
+
 function parseRecovery(raw: ArrayBuffer | string | null): RecoverySnapshot | null {
   if (!raw) return null
 
@@ -104,6 +111,7 @@ function parseRecovery(raw: ArrayBuffer | string | null): RecoverySnapshot | nul
         savedAt: data.savedAt,
         workbook: parsed.data,
         assets: {},
+        themes: [],
       }
     } catch {
       return null
@@ -118,6 +126,7 @@ function parseRecovery(raw: ArrayBuffer | string | null): RecoverySnapshot | nul
     savedAt: parsed.recovery.savedAt,
     workbook: parsed.workbook,
     assets: parsed.assets,
+    themes: parsed.themes,
   }
 }
 
@@ -211,19 +220,24 @@ export const useFileStore = defineStore('file', {
     startTracking() {
       disposeWatchers()
       const docStore = useDocumentStore()
-      this.savedSnapshot = workbookFingerprint(docStore.workbook)
+      const themeStore = useThemeStore()
+      this.savedSnapshot = documentFingerprint(docStore.workbook, themeStore.documentThemes)
       this.dirty = false
 
+      const changed = () => {
+        this.dirty =
+          documentFingerprint(docStore.workbook, themeStore.documentThemes) !==
+          this.savedSnapshot
+      }
+
       stopDirtyWatch = watch(
-        () => docStore.revision,
-        () => {
-          this.dirty = workbookFingerprint(docStore.workbook) !== this.savedSnapshot
-        },
+        [() => docStore.revision, () => JSON.stringify(themeStore.documentThemes)],
+        changed,
         { flush: 'sync' },
       )
 
       stopAutosaveWatch = watch(
-        () => docStore.revision,
+        [() => docStore.revision, () => JSON.stringify(themeStore.documentThemes)],
         () => {
           if (!this.dirty) return
           if (autosaveTimer) clearTimeout(autosaveTimer)
@@ -261,10 +275,14 @@ export const useFileStore = defineStore('file', {
       this.recoveryOpen = true
     },
     markClean() {
-      this.savedSnapshot = workbookFingerprint(useDocumentStore().workbook)
+      this.savedSnapshot = documentFingerprint(
+        useDocumentStore().workbook,
+        useThemeStore().documentThemes,
+      )
       this.dirty = false
     },
-    loadWorkbook(workbook: MindMapWorkbook, path: string | null) {
+    loadWorkbook(workbook: MindMapWorkbook, path: string | null, themes: MindMapTheme[] = []) {
+      useThemeStore().setDocumentThemes(themes)
       useDocumentStore().loadWorkbook(workbook)
       this.path = path
       this.markClean()
@@ -288,9 +306,10 @@ export const useFileStore = defineStore('file', {
     },
     loadExternalWorkbook(workbook: MindMapWorkbook) {
       useAssetStore().clear()
+      useThemeStore().setDocumentThemes([])
       useDocumentStore().loadWorkbook(workbook)
       this.path = null
-      this.savedSnapshot = workbookFingerprint(workbook)
+      this.savedSnapshot = documentFingerprint(workbook, [])
       this.dirty = true
       this.recovery = null
       this.recoveryOpen = false
@@ -354,7 +373,7 @@ export const useFileStore = defineStore('file', {
         }
 
         useAssetStore().setAll(parsed.assets)
-        this.loadWorkbook(parsed.workbook, path)
+        this.loadWorkbook(parsed.workbook, path, parsed.themes)
         return true
       } catch (error) {
         this.setError('file.errorOpen', error)
@@ -406,8 +425,10 @@ export const useFileStore = defineStore('file', {
       try {
         const workbook = useDocumentStore().workbook
         const assets = useAssetStore().collect(workbook)
-        const contents = createWorkbookPackage(workbook, assets)
+        const themes = useThemeStore().collectDocumentThemes(workbook)
+        const contents = createWorkbookPackage(workbook, assets, themes)
         await writeDocumentFile(path, contents)
+        useThemeStore().setDocumentThemes(themes)
         this.path = path
         this.markClean()
         this.addRecent(path)
@@ -467,9 +488,10 @@ export const useFileStore = defineStore('file', {
       if (!this.recovery) return
       const snapshot = this.recovery
       useAssetStore().setAll(snapshot.assets)
+      useThemeStore().setDocumentThemes(snapshot.themes)
       useDocumentStore().loadWorkbook(snapshot.workbook)
       this.path = snapshot.path
-      this.savedSnapshot = workbookFingerprint(snapshot.workbook)
+      this.savedSnapshot = documentFingerprint(snapshot.workbook, snapshot.themes)
       this.dirty = true
       this.recovery = null
       this.recoveryOpen = false
@@ -484,10 +506,16 @@ export const useFileStore = defineStore('file', {
 
       const workbook = useDocumentStore().workbook
       const assets = useAssetStore().collect(workbook)
-      const payload = createRecoveryPackage(workbook, assets, {
-        path: this.path,
-        savedAt: new Date().toISOString(),
-      })
+      const themes = useThemeStore().collectDocumentThemes(workbook)
+      const payload = createRecoveryPackage(
+        workbook,
+        assets,
+        {
+          path: this.path,
+          savedAt: new Date().toISOString(),
+        },
+        themes,
+      )
 
       try {
         await writeRecovery(payload)

@@ -291,6 +291,10 @@ const zh = {
 
   'theme.builtin': '内置主题',
   'theme.custom': '自定义主题',
+  'theme.myThemes': '我的主题',
+  'theme.documentThemes': '文档内主题',
+  'theme.documentBadge': '文档内',
+  'theme.saveToLibrary': '同时保存到我的主题',
   'theme.current': '当前',
   'theme.newCustom': '基于当前主题新建',
   'theme.createTitle': '新建自定义主题',
@@ -728,6 +732,10 @@ const en: Record<keyof typeof zh, string> = {
 
   'theme.builtin': 'Built-in themes',
   'theme.custom': 'Custom themes',
+  'theme.myThemes': 'My themes',
+  'theme.documentThemes': 'Document themes',
+  'theme.documentBadge': 'In document',
+  'theme.saveToLibrary': 'Also save to my themes',
   'theme.current': 'Current',
   'theme.newCustom': 'Create from current theme',
   'theme.createTitle': 'New custom theme',

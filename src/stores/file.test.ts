@@ -10,12 +10,28 @@ import {
   parseWorkbookPackage,
 } from '@/domain/model/package'
 import type { MindMapWorkbook } from '@/domain/model/types'
+import type { MindMapTheme } from '@/domain/theme'
 import { toArrayBuffer } from '@/lib/bytes'
 import * as bridge from '@/lib/fileBridge'
 
 import { useDocumentStore } from './document'
 import { useAssetStore } from './assets'
 import { useFileStore } from './file'
+import { useThemeStore } from './theme'
+
+const CUSTOM_THEME: MindMapTheme = {
+  id: 'custom-file',
+  name: { zh: '文件主题', en: 'File theme' },
+  mode: 'light',
+  canvasBg: '#ffffff',
+  rootFill: '#111111',
+  rootText: '#ffffff',
+  branchText: '#ffffff',
+  nodeFill: '#ffffff',
+  nodeText: '#111111',
+  branchPalette: ['#111111', '#222222'],
+  builtin: false,
+}
 
 vi.mock('@/lib/fileBridge', () => ({
   isDesktop: vi.fn(() => true),
@@ -115,6 +131,57 @@ describe('file store', () => {
     expect(parseWorkbookPackage(bytes)?.workbook.sheets[0].root.title).toBe('changed')
     expect(fileStore.isDirty).toBe(false)
     expect(mocked.clearRecovery).toHaveBeenCalled()
+  })
+
+  it('saves custom themes used by the document', async () => {
+    const fileStore = useFileStore()
+    const docStore = useDocumentStore()
+    const themeStore = useThemeStore()
+    const doc = createBlankSheet('Themed map')
+
+    themeStore.addCustom(CUSTOM_THEME)
+    fileStore.loadWorkbook(createWorkbookFromSheet(doc), 'C:\\maps\\themed.zmind')
+    fileStore.startTracking()
+    docStore.setTheme(CUSTOM_THEME.id)
+
+    await expect(fileStore.save()).resolves.toBe(true)
+
+    const bytes = mocked.writeDocumentFile.mock.calls[0][1] as Uint8Array
+    const parsed = parseWorkbookPackage(bytes)
+    expect(parsed?.themes).toEqual([CUSTOM_THEME])
+    expect(themeStore.documentThemes).toEqual([CUSTOM_THEME])
+    expect(fileStore.isDirty).toBe(false)
+  })
+
+  it('loads document theme snapshots from a package', async () => {
+    const fileStore = useFileStore()
+    const themeStore = useThemeStore()
+    const workbook = createWorkbookFromSheet(createBlankSheet('Themed map'))
+    workbook.sheets[0].themeId = CUSTOM_THEME.id
+    mocked.readDocumentFile.mockResolvedValueOnce(
+      toArrayBuffer(createWorkbookPackage(workbook, {}, [CUSTOM_THEME])),
+    )
+
+    fileStore.startTracking()
+    await expect(fileStore.openPathNow('C:\\maps\\themed.zmind')).resolves.toBe(true)
+
+    expect(themeStore.documentThemes).toEqual([CUSTOM_THEME])
+    expect(themeStore.byId(CUSTOM_THEME.id).canvasBg).toBe(CUSTOM_THEME.canvasBg)
+    expect(fileStore.isDirty).toBe(false)
+  })
+
+  it('marks the document dirty when a document theme changes', () => {
+    const fileStore = useFileStore()
+    const themeStore = useThemeStore()
+    const workbook = createWorkbookFromSheet(createBlankSheet('Themed map'))
+    workbook.sheets[0].themeId = CUSTOM_THEME.id
+
+    fileStore.loadWorkbook(workbook, 'C:\\maps\\themed.zmind', [CUSTOM_THEME])
+    fileStore.startTracking()
+    expect(fileStore.isDirty).toBe(false)
+
+    themeStore.addDocumentTheme({ ...CUSTOM_THEME, canvasBg: '#000000' })
+    expect(fileStore.isDirty).toBe(true)
   })
 
   it('saves as with a zmind extension when no path exists', async () => {
@@ -257,8 +324,11 @@ describe('file store', () => {
   it('writes a recovery snapshot for unsaved edits', async () => {
     const fileStore = useFileStore()
     const docStore = useDocumentStore()
+    const themeStore = useThemeStore()
 
     fileStore.startTracking()
+    themeStore.addCustom(CUSTOM_THEME)
+    docStore.setTheme(CUSTOM_THEME.id)
     docStore.rename(docStore.doc.root.id, 'changed')
     await fileStore.writeRecoverySnapshot()
 
@@ -267,6 +337,7 @@ describe('file store', () => {
       mocked.writeRecovery.mock.calls[0][0] as Uint8Array,
     )
     expect(payload?.workbook.sheets[0].root.title).toBe('changed')
+    expect(payload?.themes).toEqual([CUSTOM_THEME])
     expect(typeof payload?.recovery.savedAt).toBe('string')
   })
 

@@ -159,4 +159,53 @@ describe('ThemePanel', () => {
     expect(docStore.doc.themeId).toBe('classic')
     expect(themeStore.byId(CUSTOM_THEME.id).canvasBg).toBe(CUSTOM_THEME.canvasBg)
   })
+
+  it('edits document themes without changing the app theme library', async () => {
+    const themeStore = useThemeStore()
+    const documentTheme = {
+      ...CUSTOM_THEME,
+      id: 'document-test',
+      name: { zh: '文档主题', en: 'Document theme' },
+    }
+    themeStore.setDocumentThemes([documentTheme])
+    const docStore = useDocumentStore()
+    docStore.setTheme(documentTheme.id)
+    const wrapper = mount(ThemePanel, { global: { plugins: [pinia] } })
+
+    expect(wrapper.find('[data-theme-source="document"]').exists()).toBe(true)
+    expect(wrapper.find('[data-theme-source="app"]').exists()).toBe(false)
+
+    await wrapper.get('[data-theme-source="document"] [data-theme-edit]').trigger('click')
+    const row = wrapper
+      .findAllComponents(InspectorColorRow)
+      .find((item) => item.props('name') === 'theme-canvas')
+    row?.vm.$emit('change', '#123456')
+    await nextTick()
+    await wrapper.get('[data-theme-form]').trigger('submit')
+
+    expect(themeStore.documentThemes[0]?.canvasBg).toBe('#123456')
+    expect(themeStore.customThemes).toHaveLength(0)
+    expect(docStore.doc.themeId).toBe(documentTheme.id)
+  })
+
+  it('can copy a document theme into the app theme library', async () => {
+    const themeStore = useThemeStore()
+    const documentTheme = {
+      ...CUSTOM_THEME,
+      id: 'document-test',
+      name: { zh: '文档主题', en: 'Document theme' },
+    }
+    themeStore.setDocumentThemes([documentTheme])
+    const docStore = useDocumentStore()
+    docStore.setTheme(documentTheme.id)
+    const wrapper = mount(ThemePanel, { global: { plugins: [pinia] } })
+
+    await wrapper.get('[data-theme-source="document"] [data-theme-edit]').trigger('click')
+    await wrapper.get('[data-theme-save-library]').setValue(true)
+    await wrapper.get('[data-theme-form]').trigger('submit')
+
+    expect(themeStore.documentThemes[0]?.id).toBe(documentTheme.id)
+    expect(themeStore.customThemes).toHaveLength(1)
+    expect(themeStore.customThemes[0]?.id).toBe(documentTheme.id)
+  })
 })

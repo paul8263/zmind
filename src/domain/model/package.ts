@@ -1,11 +1,14 @@
 import { strToU8, unzipSync, zipSync } from 'fflate'
 
+import type { MindMapTheme } from '../theme'
+import { parseCustomThemes } from '../theme'
 import type { MindMapWorkbook } from './types'
 import { safeParseWorkbook } from './schema'
 
 export interface WorkbookPackage {
   workbook: MindMapWorkbook
   assets: Record<string, Uint8Array>
+  themes: MindMapTheme[]
 }
 
 export interface RecoveryMetadata {
@@ -19,6 +22,7 @@ export interface RecoveryPackage extends WorkbookPackage {
 
 const DOCUMENT_ENTRY = 'document.json'
 const RECOVERY_ENTRY = 'recovery.json'
+const THEMES_ENTRY = 'themes.json'
 const ASSET_PREFIX = 'assets/'
 
 function isZip(bytes: Uint8Array): boolean {
@@ -38,6 +42,16 @@ function parseDocument(text: string): MindMapWorkbook | null {
   }
 }
 
+function parseThemes(bytes: Uint8Array | undefined): MindMapTheme[] {
+  if (!bytes) return []
+
+  try {
+    return parseCustomThemes(JSON.parse(decodeText(bytes)))
+  } catch {
+    return []
+  }
+}
+
 export function parseWorkbookPackage(
   input: ArrayBuffer | Uint8Array,
 ): WorkbookPackage | null {
@@ -45,7 +59,7 @@ export function parseWorkbookPackage(
 
   if (!isZip(bytes)) {
     const workbook = parseDocument(decodeText(bytes))
-    return workbook ? { workbook, assets: {} } : null
+    return workbook ? { workbook, assets: {}, themes: [] } : null
   }
 
   let entries: Record<string, Uint8Array>
@@ -67,15 +81,21 @@ export function parseWorkbookPackage(
     assets[`asset:${name.slice(ASSET_PREFIX.length)}`] = content
   }
 
-  return { workbook, assets }
+  return {
+    workbook,
+    assets,
+    themes: parseThemes(entries[THEMES_ENTRY]),
+  }
 }
 
 function packageEntries(
   workbook: MindMapWorkbook,
   assets: Record<string, Uint8Array>,
+  themes: MindMapTheme[],
 ): Record<string, Uint8Array> {
   const entries: Record<string, Uint8Array> = {
     [DOCUMENT_ENTRY]: strToU8(JSON.stringify(workbook)),
+    [THEMES_ENTRY]: strToU8(JSON.stringify(themes)),
   }
 
   for (const [src, bytes] of Object.entries(assets)) {
@@ -99,18 +119,20 @@ function readAssets(entries: Record<string, Uint8Array>): Record<string, Uint8Ar
 export function createWorkbookPackage(
   workbook: MindMapWorkbook,
   assets: Record<string, Uint8Array>,
+  themes: MindMapTheme[] = [],
 ): Uint8Array {
-  return zipSync(packageEntries(workbook, assets), { level: 6 })
+  return zipSync(packageEntries(workbook, assets, themes), { level: 6 })
 }
 
 export function createRecoveryPackage(
   workbook: MindMapWorkbook,
   assets: Record<string, Uint8Array>,
   recovery: RecoveryMetadata,
+  themes: MindMapTheme[] = [],
 ): Uint8Array {
   return zipSync(
     {
-      ...packageEntries(workbook, assets),
+      ...packageEntries(workbook, assets, themes),
       [RECOVERY_ENTRY]: strToU8(JSON.stringify(recovery)),
     },
     { level: 6 },
@@ -149,10 +171,15 @@ export function parseRecoveryPackage(
     return null
   }
 
-  return { workbook, assets: readAssets(entries), recovery }
+  return {
+    workbook,
+    assets: readAssets(entries),
+    themes: parseThemes(entries[THEMES_ENTRY]),
+    recovery,
+  }
 }
 
 export function decodePackageText(text: string): WorkbookPackage | null {
   const workbook = parseDocument(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text)
-  return workbook ? { workbook, assets: {} } : null
+  return workbook ? { workbook, assets: {}, themes: [] } : null
 }

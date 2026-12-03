@@ -21,12 +21,20 @@ const themeStore = useThemeStore()
 const { theme } = useLayout()
 const { t, locale } = useI18n()
 
+type ThemeSource = 'app' | 'document'
+
 const creating = ref(false)
 const editingId = ref<string | null>(null)
+const editingSource = ref<ThemeSource | null>(null)
 const originalThemeId = ref<string | null>(null)
 const pendingDelete = ref<MindMapTheme | null>(null)
-const pendingSwitch = ref<{ mode: 'select' | 'edit'; item: MindMapTheme } | null>(null)
+const pendingSwitch = ref<{
+  mode: 'select' | 'edit'
+  item: MindMapTheme
+  source: ThemeSource
+} | null>(null)
 const createBaseline = ref<DraftSnapshot | null>(null)
+const saveToLibrary = ref(false)
 const draftName = ref('')
 
 interface DraftSnapshot {
@@ -52,7 +60,17 @@ const draft = reactive({
 })
 
 const builtinThemes = computed(() => themeStore.allThemes.filter((item) => item.builtin))
-const customThemes = computed(() => themeStore.allThemes.filter((item) => !item.builtin))
+const documentThemes = computed(() =>
+  themeStore.documentThemes.map((item) =>
+    themeStore.previewTheme?.id === item.id ? themeStore.previewTheme : item,
+  ),
+)
+const customThemes = computed(() => {
+  const documentIds = new Set(themeStore.documentThemes.map((item) => item.id))
+  return themeStore.customThemes
+    .filter((item) => !documentIds.has(item.id))
+    .map((item) => (themeStore.previewTheme?.id === item.id ? themeStore.previewTheme : item))
+})
 const pendingDeleteName = computed(() =>
   pendingDelete.value ? themeName(pendingDelete.value) : '',
 )
@@ -82,7 +100,10 @@ function hasUnsavedChanges(): boolean {
   if (!creating.value) return false
 
   if (editingId.value) {
-    const committed = themeStore.customThemes.find((item) => item.id === editingId.value)
+    const committed =
+      editingSource.value === 'document'
+        ? themeStore.documentThemes.find((item) => item.id === editingId.value)
+        : themeStore.customThemes.find((item) => item.id === editingId.value)
     if (!committed) return false
 
     return (
@@ -114,16 +135,16 @@ function hasUnsavedChanges(): boolean {
   )
 }
 
-function selectTheme(item: MindMapTheme) {
+function selectTheme(item: MindMapTheme, source: ThemeSource) {
   if (!creating.value) {
     docStore.setTheme(item.id)
     return
   }
 
-  if (editingId.value === item.id) return
+  if (editingId.value === item.id && editingSource.value === source) return
 
   if (hasUnsavedChanges()) {
-    pendingSwitch.value = { mode: 'select', item }
+    pendingSwitch.value = { mode: 'select', item, source }
     return
   }
 
@@ -133,7 +154,7 @@ function selectTheme(item: MindMapTheme) {
     return
   }
 
-  beginEdit(item)
+  beginEdit(item, source)
 }
 
 function loadDraft(item: MindMapTheme) {
@@ -151,8 +172,8 @@ function applyPreview() {
   const id = editingId.value
   if (!id) return
 
-  const committed = themeStore.customThemes.find((item) => item.id === id)
-  const name = draftName.value.trim() || (committed ? themeName(committed) : '')
+  const committed = themeStore.resolveCommitted(id)
+  const name = draftName.value.trim() || themeName(committed)
 
   themeStore.previewCustom({
     id,
@@ -172,16 +193,20 @@ function applyPreview() {
 
 function startCreate() {
   editingId.value = null
+  editingSource.value = null
   originalThemeId.value = null
+  saveToLibrary.value = false
   draftName.value = ''
   loadDraft(theme.value)
   createBaseline.value = snapshotDraft()
   creating.value = true
 }
 
-function beginEdit(item: MindMapTheme) {
+function beginEdit(item: MindMapTheme, source: ThemeSource) {
   originalThemeId.value = docStore.doc.themeId
   editingId.value = item.id
+  editingSource.value = source
+  saveToLibrary.value = false
   draftName.value = themeName(item)
   loadDraft(item)
   createBaseline.value = null
@@ -189,16 +214,16 @@ function beginEdit(item: MindMapTheme) {
   applyPreview()
 }
 
-function startEdit(item: MindMapTheme) {
-  if (editingId.value === item.id) return
+function startEdit(item: MindMapTheme, source: ThemeSource) {
+  if (editingId.value === item.id && editingSource.value === source) return
 
   if (creating.value && hasUnsavedChanges()) {
-    pendingSwitch.value = { mode: 'edit', item }
+    pendingSwitch.value = { mode: 'edit', item, source }
     return
   }
 
   if (editingId.value) cancelEdit()
-  beginEdit(item)
+  beginEdit(item, source)
 }
 
 function cancelEdit() {
@@ -207,8 +232,10 @@ function cancelEdit() {
   if (original) docStore.setTheme(original)
   creating.value = false
   editingId.value = null
+  editingSource.value = null
   originalThemeId.value = null
   createBaseline.value = null
+  saveToLibrary.value = false
 }
 
 function confirmSwitch() {
@@ -221,7 +248,7 @@ function confirmSwitch() {
     docStore.setTheme(pending.item.id)
     return
   }
-  beginEdit(pending.item)
+  beginEdit(pending.item, pending.source)
 }
 
 function onDraftColor(
@@ -253,12 +280,19 @@ function saveCustom() {
     builtin: false,
   }
 
-  themeStore.addCustom(custom)
+  if (editingSource.value === 'document') {
+    themeStore.addDocumentTheme(custom)
+    if (saveToLibrary.value) themeStore.addCustom(custom)
+  } else {
+    themeStore.addCustom(custom)
+  }
   docStore.setTheme(custom.id)
   creating.value = false
   editingId.value = null
+  editingSource.value = null
   originalThemeId.value = null
   createBaseline.value = null
+  saveToLibrary.value = false
 }
 
 function requestDelete(item: MindMapTheme) {
@@ -275,14 +309,29 @@ function confirmDelete() {
     themeStore.clearPreview()
     creating.value = false
     editingId.value = null
+    editingSource.value = null
     originalThemeId.value = null
     createBaseline.value = null
+    saveToLibrary.value = false
     if (original) docStore.setTheme(original)
   }
 
   themeStore.removeCustom(item.id)
   if (docStore.doc.themeId === item.id) docStore.setTheme(DEFAULT_THEME_ID)
 }
+
+watch(
+  () => docStore.workbook.id,
+  () => {
+    creating.value = false
+    editingId.value = null
+    editingSource.value = null
+    originalThemeId.value = null
+    createBaseline.value = null
+    saveToLibrary.value = false
+    pendingSwitch.value = null
+  },
+)
 
 watch(
   () => [
@@ -347,7 +396,7 @@ onBeforeUnmount(() => {
               : 'border-border hover:border-sky-300'
           "
           :data-theme-id="item.id"
-          @click="selectTheme(item)"
+          @click="selectTheme(item, 'app')"
         >
           <div
             class="flex h-14 flex-col items-center justify-center gap-1 rounded-md"
@@ -381,9 +430,75 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
+    <section v-if="documentThemes.length > 0">
+      <h3 class="mb-2 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+        {{ t('theme.documentThemes') }}
+      </h3>
+      <div class="grid grid-cols-2 gap-2">
+        <div
+          v-for="item in documentThemes"
+          :key="item.id"
+          class="group relative overflow-hidden rounded-lg border"
+          :class="
+            docStore.doc.themeId === item.id
+              ? 'border-sky-400 ring-1 ring-sky-300'
+              : 'border-border'
+          "
+          :data-theme-id="item.id"
+          data-theme-source="document"
+        >
+          <button
+            type="button"
+            class="w-full p-1.5 text-left"
+            @click="selectTheme(item, 'document')"
+          >
+            <div
+              class="flex h-14 flex-col items-center justify-center gap-1 rounded-md"
+              :style="{ backgroundColor: item.canvasBg }"
+            >
+              <span
+                class="rounded-full px-2 py-0.5 text-[8px] font-semibold"
+                :style="{ backgroundColor: item.rootFill, color: item.rootText }"
+              >
+                {{ themeName(item) }}
+              </span>
+              <span class="flex gap-1">
+                <span
+                  v-for="(color, index) in item.branchPalette.slice(0, 4)"
+                  :key="index"
+                  class="h-1 w-4 rounded-full"
+                  :style="{ backgroundColor: color }"
+                />
+              </span>
+            </div>
+            <div class="flex items-center justify-between gap-1 px-1 pt-1">
+              <span class="truncate text-[10px]">{{ themeName(item) }}</span>
+              <span class="shrink-0 text-[9px] text-muted-foreground">
+                {{ t('theme.documentBadge') }}
+              </span>
+            </div>
+          </button>
+          <div
+            class="absolute top-1 right-1 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+          >
+            <button
+              type="button"
+              class="flex size-5 items-center justify-center rounded bg-card/80 text-muted-foreground shadow-sm hover:text-sky-600"
+              :title="t('theme.edit')"
+              :aria-label="t('theme.edit')"
+              data-theme-edit
+              @click.stop="startEdit(item, 'document')"
+            >
+              <Pencil class="size-3" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section v-if="customThemes.length > 0">
       <h3 class="mb-2 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-        {{ t('theme.custom') }}
+        {{ t('theme.myThemes') }}
       </h3>
       <div class="grid grid-cols-2 gap-2">
         <div
@@ -396,8 +511,9 @@ onBeforeUnmount(() => {
               : 'border-border'
           "
           :data-theme-id="item.id"
+          data-theme-source="app"
         >
-          <button type="button" class="w-full p-1.5 text-left" @click="selectTheme(item)">
+          <button type="button" class="w-full p-1.5 text-left" @click="selectTheme(item, 'app')">
             <div
               class="flex h-14 flex-col items-center justify-center gap-1 rounded-md"
               :style="{ backgroundColor: item.canvasBg }"
@@ -433,7 +549,7 @@ onBeforeUnmount(() => {
               :title="t('theme.edit')"
               :aria-label="t('theme.edit')"
               data-theme-edit
-              @click.stop="startEdit(item)"
+              @click.stop="startEdit(item, 'app')"
             >
               <Pencil class="size-3" />
             </button>
@@ -493,6 +609,14 @@ onBeforeUnmount(() => {
           <option value="light">{{ t('theme.mode.light') }}</option>
           <option value="dark">{{ t('theme.mode.dark') }}</option>
         </select>
+      </label>
+
+      <label
+        v-if="editingSource === 'document'"
+        class="flex items-center gap-2 text-xs text-muted-foreground"
+      >
+        <input v-model="saveToLibrary" type="checkbox" data-theme-save-library />
+        {{ t('theme.saveToLibrary') }}
       </label>
 
       <div class="space-y-2">

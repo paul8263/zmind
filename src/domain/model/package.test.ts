@@ -9,9 +9,24 @@ import {
   parseRecoveryPackage,
   parseWorkbookPackage,
 } from './package'
+import type { MindMapTheme } from '../theme'
+
+const CUSTOM_THEME: MindMapTheme = {
+  id: 'custom-packaged',
+  name: { zh: '打包主题', en: 'Packaged theme' },
+  mode: 'light',
+  canvasBg: '#ffffff',
+  rootFill: '#111111',
+  rootText: '#ffffff',
+  branchText: '#ffffff',
+  nodeFill: '#ffffff',
+  nodeText: '#111111',
+  branchPalette: ['#111111', '#222222'],
+  builtin: false,
+}
 
 describe('workbook package', () => {
-  it('round-trips the document and assets through zip', () => {
+  it('round-trips the document, assets and custom themes through zip', () => {
     const workbook = createBlankWorkbook('Packaged')
     workbook.sheets[0].root.image = {
       src: 'asset:abc.png',
@@ -20,12 +35,13 @@ describe('workbook package', () => {
     }
     const asset = new Uint8Array([1, 2, 3, 4])
 
-    const bytes = createWorkbookPackage(workbook, { 'asset:abc.png': asset })
+    const bytes = createWorkbookPackage(workbook, { 'asset:abc.png': asset }, [CUSTOM_THEME])
     const parsed = parseWorkbookPackage(bytes)
 
     expect(parsed?.workbook.title).toBe('Packaged')
     expect(parsed?.workbook.sheets[0].root.image?.src).toBe('asset:abc.png')
     expect(Array.from(parsed?.assets['asset:abc.png'] ?? [])).toEqual([1, 2, 3, 4])
+    expect(parsed?.themes).toEqual([CUSTOM_THEME])
   })
 
   it('reads legacy JSON with a BOM', () => {
@@ -42,15 +58,21 @@ describe('workbook package', () => {
     const workbook = createBlankWorkbook('Recovered')
     const asset = new Uint8Array([9, 8, 7])
 
-    const bytes = createRecoveryPackage(workbook, { 'asset:x.webp': asset }, {
-      path: 'C:\\maps\\recovered.zmind',
-      savedAt: '2026-11-30T00:00:00.000Z',
-    })
+    const bytes = createRecoveryPackage(
+      workbook,
+      { 'asset:x.webp': asset },
+      {
+        path: 'C:\\maps\\recovered.zmind',
+        savedAt: '2026-11-30T00:00:00.000Z',
+      },
+      [CUSTOM_THEME],
+    )
     const parsed = parseRecoveryPackage(bytes)
 
     expect(parsed?.recovery.path).toBe('C:\\maps\\recovered.zmind')
     expect(parsed?.recovery.savedAt).toBe('2026-11-30T00:00:00.000Z')
     expect(Array.from(parsed?.assets['asset:x.webp'] ?? [])).toEqual([9, 8, 7])
+    expect(parsed?.themes).toEqual([CUSTOM_THEME])
   })
 
   it('rejects invalid data', () => {

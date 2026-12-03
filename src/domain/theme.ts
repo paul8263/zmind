@@ -141,14 +141,15 @@ export function loadCustomThemes(): MindMapTheme[] {
   try {
     const raw = localStorage.getItem(CUSTOM_THEME_STORAGE_KEY)
     if (!raw) return []
-
-    const parsed = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return []
-
-    return parsed.filter(isTheme).map((theme) => ({ ...theme, builtin: false }))
+    return parseCustomThemes(JSON.parse(raw))
   } catch {
     return []
   }
+}
+
+export function parseCustomThemes(value: unknown): MindMapTheme[] {
+  if (!Array.isArray(value)) return []
+  return value.filter(isTheme).map((theme) => ({ ...theme, builtin: false }))
 }
 
 export function saveCustomThemes(themes: MindMapTheme[]) {
