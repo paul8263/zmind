@@ -25,7 +25,21 @@ const creating = ref(false)
 const editingId = ref<string | null>(null)
 const originalThemeId = ref<string | null>(null)
 const pendingDelete = ref<MindMapTheme | null>(null)
+const pendingSwitch = ref<{ mode: 'select' | 'edit'; item: MindMapTheme } | null>(null)
+const createBaseline = ref<DraftSnapshot | null>(null)
 const draftName = ref('')
+
+interface DraftSnapshot {
+  mode: ThemeMode
+  canvasBg: string
+  rootFill: string
+  rootText: string
+  branchText: string
+  nodeFill: string
+  nodeText: string
+  palette: string[]
+}
+
 const draft = reactive({
   mode: 'light' as ThemeMode,
   canvasBg: '#f7f8fa',
@@ -47,21 +61,79 @@ function themeName(item: MindMapTheme) {
   return locale.value === 'en' ? item.name.en : item.name.zh
 }
 
+function snapshotDraft(): DraftSnapshot {
+  return {
+    mode: draft.mode,
+    canvasBg: draft.canvasBg,
+    rootFill: draft.rootFill,
+    rootText: draft.rootText,
+    branchText: draft.branchText,
+    nodeFill: draft.nodeFill,
+    nodeText: draft.nodeText,
+    palette: [...draft.palette],
+  }
+}
+
+function paletteKey(colors: readonly string[]): string {
+  return colors.map((color) => color.toLowerCase()).join('|')
+}
+
+function hasUnsavedChanges(): boolean {
+  if (!creating.value) return false
+
+  if (editingId.value) {
+    const committed = themeStore.customThemes.find((item) => item.id === editingId.value)
+    if (!committed) return false
+
+    return (
+      draftName.value.trim() !== themeName(committed) ||
+      draft.mode !== committed.mode ||
+      draft.canvasBg.toLowerCase() !== committed.canvasBg.toLowerCase() ||
+      draft.rootFill.toLowerCase() !== committed.rootFill.toLowerCase() ||
+      draft.rootText.toLowerCase() !== committed.rootText.toLowerCase() ||
+      draft.branchText.toLowerCase() !== committed.branchText.toLowerCase() ||
+      draft.nodeFill.toLowerCase() !== committed.nodeFill.toLowerCase() ||
+      draft.nodeText.toLowerCase() !== committed.nodeText.toLowerCase() ||
+      paletteKey(draft.palette) !== paletteKey(committed.branchPalette.slice(0, 6))
+    )
+  }
+
+  const baseline = createBaseline.value
+  if (!baseline) return false
+
+  return (
+    draftName.value.trim() !== '' ||
+    draft.mode !== baseline.mode ||
+    draft.canvasBg.toLowerCase() !== baseline.canvasBg.toLowerCase() ||
+    draft.rootFill.toLowerCase() !== baseline.rootFill.toLowerCase() ||
+    draft.rootText.toLowerCase() !== baseline.rootText.toLowerCase() ||
+    draft.branchText.toLowerCase() !== baseline.branchText.toLowerCase() ||
+    draft.nodeFill.toLowerCase() !== baseline.nodeFill.toLowerCase() ||
+    draft.nodeText.toLowerCase() !== baseline.nodeText.toLowerCase() ||
+    paletteKey(draft.palette) !== paletteKey(baseline.palette)
+  )
+}
+
 function selectTheme(item: MindMapTheme) {
   if (!creating.value) {
     docStore.setTheme(item.id)
     return
   }
 
+  if (editingId.value === item.id) return
+
+  if (hasUnsavedChanges()) {
+    pendingSwitch.value = { mode: 'select', item }
+    return
+  }
+
+  cancelEdit()
   if (item.builtin) {
-    cancelEdit()
     docStore.setTheme(item.id)
     return
   }
 
-  if (editingId.value === item.id) return
-  cancelEdit()
-  startEdit(item)
+  beginEdit(item)
 }
 
 function loadDraft(item: MindMapTheme) {
@@ -103,19 +175,30 @@ function startCreate() {
   originalThemeId.value = null
   draftName.value = ''
   loadDraft(theme.value)
+  createBaseline.value = snapshotDraft()
   creating.value = true
 }
 
-function startEdit(item: MindMapTheme) {
-  if (editingId.value === item.id) return
-  if (editingId.value) cancelEdit()
-
+function beginEdit(item: MindMapTheme) {
   originalThemeId.value = docStore.doc.themeId
   editingId.value = item.id
   draftName.value = themeName(item)
   loadDraft(item)
+  createBaseline.value = null
   creating.value = true
   applyPreview()
+}
+
+function startEdit(item: MindMapTheme) {
+  if (editingId.value === item.id) return
+
+  if (creating.value && hasUnsavedChanges()) {
+    pendingSwitch.value = { mode: 'edit', item }
+    return
+  }
+
+  if (editingId.value) cancelEdit()
+  beginEdit(item)
 }
 
 function cancelEdit() {
@@ -125,6 +208,20 @@ function cancelEdit() {
   creating.value = false
   editingId.value = null
   originalThemeId.value = null
+  createBaseline.value = null
+}
+
+function confirmSwitch() {
+  const pending = pendingSwitch.value
+  pendingSwitch.value = null
+  if (!pending) return
+
+  cancelEdit()
+  if (pending.mode === 'select' && pending.item.builtin) {
+    docStore.setTheme(pending.item.id)
+    return
+  }
+  beginEdit(pending.item)
 }
 
 function onDraftColor(
@@ -161,6 +258,7 @@ function saveCustom() {
   creating.value = false
   editingId.value = null
   originalThemeId.value = null
+  createBaseline.value = null
 }
 
 function requestDelete(item: MindMapTheme) {
@@ -178,6 +276,7 @@ function confirmDelete() {
     creating.value = false
     editingId.value = null
     originalThemeId.value = null
+    createBaseline.value = null
     if (original) docStore.setTheme(original)
   }
 
@@ -203,15 +302,31 @@ watch(
 )
 
 function onKeydown(event: KeyboardEvent) {
-  if (!pendingDelete.value || event.key !== 'Escape') return
+  if (event.key !== 'Escape') return
 
-  event.preventDefault()
-  event.stopPropagation()
-  pendingDelete.value = null
+  if (pendingDelete.value) {
+    event.preventDefault()
+    event.stopPropagation()
+    pendingDelete.value = null
+    return
+  }
+
+  if (pendingSwitch.value) {
+    event.preventDefault()
+    event.stopPropagation()
+    pendingSwitch.value = null
+  }
 }
 
 onMounted(() => window.addEventListener('keydown', onKeydown, true))
-onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown, true)
+  if (editingId.value) {
+    const original = originalThemeId.value
+    themeStore.clearPreview()
+    if (original) docStore.setTheme(original)
+  }
+})
 </script>
 
 <template>
@@ -507,6 +622,40 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
             @click="confirmDelete"
           >
             {{ t('theme.delete') }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div
+      v-if="pendingSwitch"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/20 p-6 backdrop-blur-[2px]"
+      data-theme-switch-dialog
+      role="dialog"
+      aria-modal="true"
+      :aria-label="t('theme.unsavedTitle')"
+      @pointerdown.self="pendingSwitch = null"
+      @wheel.stop
+    >
+      <div class="w-full max-w-sm rounded-xl border border-border bg-card p-5 shadow-2xl">
+        <h2 class="text-sm font-semibold">{{ t('theme.unsavedTitle') }}</h2>
+        <p class="mt-2 text-xs text-muted-foreground">{{ t('theme.unsavedMessage') }}</p>
+        <div class="mt-4 flex justify-end gap-2">
+          <button
+            type="button"
+            class="rounded-md border border-border px-3 py-1.5 text-xs hover:bg-accent"
+            data-theme-switch-cancel
+            @click="pendingSwitch = null"
+          >
+            {{ t('app.cancel') }}
+          </button>
+          <button
+            type="button"
+            class="rounded-md bg-amber-500 px-3 py-1.5 text-xs text-white hover:bg-amber-600"
+            data-theme-switch-confirm
+            @click="confirmSwitch"
+          >
+            {{ t('theme.discardAndSwitch') }}
           </button>
         </div>
       </div>

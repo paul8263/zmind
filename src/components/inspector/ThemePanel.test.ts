@@ -130,4 +130,33 @@ describe('ThemePanel', () => {
     expect(themeStore.previewTheme).toBeNull()
     expect(docStore.doc.themeId).toBe('classic')
   })
+
+  it('asks before discarding unsaved theme edits when switching', async () => {
+    const { themeStore, docStore, wrapper } = mountPanel()
+
+    await wrapper.get('[data-theme-edit]').trigger('click')
+    const row = wrapper
+      .findAllComponents(InspectorColorRow)
+      .find((item) => item.props('name') === 'theme-canvas')
+    row?.vm.$emit('change', '#123456')
+    await nextTick()
+
+    await wrapper.get('[data-theme-id="classic"]').trigger('click')
+    expect(wrapper.find('[data-theme-switch-dialog]').exists()).toBe(true)
+    expect(wrapper.find('[data-theme-form]').exists()).toBe(true)
+    expect(themeStore.previewTheme?.canvasBg).toBe('#123456')
+
+    await wrapper.get('[data-theme-switch-cancel]').trigger('click')
+    expect(wrapper.find('[data-theme-switch-dialog]').exists()).toBe(false)
+    expect(wrapper.find('[data-theme-form]').exists()).toBe(true)
+    expect(themeStore.previewTheme?.canvasBg).toBe('#123456')
+
+    await wrapper.get('[data-theme-id="classic"]').trigger('click')
+    await wrapper.get('[data-theme-switch-confirm]').trigger('click')
+
+    expect(wrapper.find('[data-theme-form]').exists()).toBe(false)
+    expect(themeStore.previewTheme).toBeNull()
+    expect(docStore.doc.themeId).toBe('classic')
+    expect(themeStore.byId(CUSTOM_THEME.id).canvasBg).toBe(CUSTOM_THEME.canvasBg)
+  })
 })
