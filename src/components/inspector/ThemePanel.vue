@@ -409,6 +409,10 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="space-y-4 p-3" data-theme-panel>
+    <p class="text-[11px] leading-relaxed text-muted-foreground" data-theme-scope-hint>
+      {{ t('theme.scopeHint') }}
+    </p>
+
     <section>
       <h3 class="mb-2 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
         {{ t('theme.builtin') }}

@@ -73,21 +73,26 @@ const entityTitle = computed(() => {
 
     <template v-else>
       <div class="flex shrink-0 gap-1 border-b border-border px-2 pt-2">
-        <button
-          v-for="tab in tabs"
-          :key="tab.value"
-          type="button"
-          class="flex-1 border-b-2 px-2 py-1.5 text-xs transition-colors"
-          :class="
-            uiStore.inspectorTab === tab.value
-              ? 'border-sky-500 font-medium text-foreground'
-              : 'border-transparent text-muted-foreground hover:text-foreground'
-          "
-          :data-inspector-tab="tab.value"
-          @click="uiStore.setInspectorTab(tab.value)"
-        >
-          {{ t(tab.labelKey) }}
-        </button>
+        <template v-for="tab in tabs" :key="tab.value">
+          <span
+            v-if="tab.value === 'theme'"
+            class="mx-0.5 h-4 w-px self-center bg-border"
+            aria-hidden="true"
+          />
+          <button
+            type="button"
+            class="flex-1 border-b-2 px-2 py-1.5 text-xs transition-colors"
+            :class="
+              uiStore.inspectorTab === tab.value
+                ? 'border-sky-500 font-medium text-foreground'
+                : 'border-transparent text-muted-foreground hover:text-foreground'
+            "
+            :data-inspector-tab="tab.value"
+            @click="uiStore.setInspectorTab(tab.value)"
+          >
+            {{ t(tab.labelKey) }}
+          </button>
+        </template>
       </div>
 
       <div
