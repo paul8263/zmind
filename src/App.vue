@@ -28,6 +28,7 @@ import OnboardingDialog from '@/components/onboarding/OnboardingDialog.vue'
 import OutlinePanel from '@/components/outline/OutlinePanel.vue'
 import SheetBar from '@/components/sheets/SheetBar.vue'
 import AppErrorOverlay from '@/components/system/AppErrorOverlay.vue'
+import ImagePreviewDialog from '@/components/system/ImagePreviewDialog.vue'
 import { Button } from '@/components/ui/button'
 import { useNodeClipboard } from '@/composables/useNodeClipboard'
 import { useImageDrop } from '@/composables/useImageDrop'
@@ -634,6 +635,7 @@ onBeforeUnmount(() => {
     <FileDialogs />
     <OnboardingDialog />
     <AboutDialog />
+    <ImagePreviewDialog />
     <AppErrorOverlay />
   </div>
 </template>

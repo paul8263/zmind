@@ -1614,6 +1614,15 @@ function onOpenLink(id: string) {
   })
 }
 
+function onOpenImage(id: string) {
+  const image = layout.value.byId.get(id)?.node.image
+  if (!image) return
+
+  closeContextMenu()
+  docStore.select(id)
+  uiStore.openImagePreview(image)
+}
+
 function closeShortcuts() {
   shortcutsOpen.value = false
   nextTick(() => containerRef.value?.focus({ preventScroll: true }))
@@ -1737,6 +1746,7 @@ onBeforeUnmount(() => {
         @contextmenu="onNodeContextMenu"
         @open-notes="onOpenNotes"
         @open-link="onOpenLink"
+        @open-image="onOpenImage"
       />
 
       <RelationshipLayer

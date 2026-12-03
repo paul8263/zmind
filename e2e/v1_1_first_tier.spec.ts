@@ -231,6 +231,18 @@ test('inserts an image into a topic without squeezing the title', async ({ page 
   const titleBox = await branch.locator('[data-node-content] > span').boundingBox()
   expect(titleBox).not.toBeNull()
   expect(titleBox?.width ?? 0).toBeGreaterThan(100)
+
+  await image.dblclick()
+  await expect(page.locator('[data-image-preview-dialog]')).toBeVisible()
+  await expect(page.locator('[data-image-preview-image]')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('[data-image-preview-dialog]')).toBeHidden()
+
+  await image.hover()
+  await page.locator('[data-node-image-zoom]').click()
+  await expect(page.locator('[data-image-preview-dialog]')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('[data-image-preview-dialog]')).toBeHidden()
 })
 
 async function createRelationship(page: import('@playwright/test').Page) {

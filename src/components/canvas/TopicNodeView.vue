@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Minus, Plus } from '@lucide/vue'
+import { Minus, Plus, ZoomIn } from '@lucide/vue'
 import { computed, type CSSProperties } from 'vue'
 
 import type { LayoutNode } from '@/domain/layout/logical'
@@ -42,6 +42,7 @@ const emit = defineEmits<{
   contextmenu: [id: string, event: MouseEvent]
   openNotes: [id: string]
   openLink: [id: string]
+  openImage: [id: string]
 }>()
 
 const { t } = useI18n()
@@ -201,13 +202,34 @@ function handleContextMenu(event: MouseEvent) {
       class="mb-1.5 flex w-full justify-center"
       data-node-image
     >
-      <img
-        :src="imageSrc"
-        class="object-contain"
-        :style="{ maxWidth: `${imageLayout.width}px`, height: `${imageLayout.height}px` }"
-        alt=""
-        draggable="false"
-      />
+      <div class="group relative">
+        <img
+          :src="imageSrc"
+          class="object-contain"
+          :style="{ maxWidth: `${imageLayout.width}px`, height: `${imageLayout.height}px` }"
+          :title="t('image.previewHint')"
+          alt=""
+          draggable="false"
+          @dblclick.stop="emit('openImage', node.id)"
+        />
+        <button
+          type="button"
+          class="absolute top-1 right-1 flex size-[18px] items-center justify-center rounded border border-border bg-card/90 text-muted-foreground shadow-sm transition-opacity hover:text-foreground"
+          :class="
+            selected
+              ? 'pointer-events-auto opacity-100'
+              : 'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100'
+          "
+          :title="t('image.preview')"
+          :aria-label="t('image.preview')"
+          data-node-image-zoom
+          @pointerdown.stop.prevent
+          @dblclick.stop
+          @click.stop="emit('openImage', node.id)"
+        >
+          <ZoomIn class="size-3" />
+        </button>
+      </div>
     </div>
 
     <div

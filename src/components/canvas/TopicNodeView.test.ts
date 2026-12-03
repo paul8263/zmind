@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 
 import { layoutDocument } from '@/domain/layout/logical'
 import { createBlankSheet, createTopic } from '@/domain/model/document'
-import type { Marker } from '@/domain/model/types'
+import type { ImageRef, Marker } from '@/domain/model/types'
 import { resolveTheme } from '@/domain/theme'
 
 import TopicNodeView from './TopicNodeView.vue'
@@ -12,7 +12,7 @@ import TopicNodeView from './TopicNodeView.vue'
 function thirdLevelNode(
   shape?: 'underline',
   markers?: Marker[],
-  extras?: { notes?: string; hyperlink?: string },
+  extras?: { notes?: string; hyperlink?: string; image?: ImageRef },
 ) {
   const doc = createBlankSheet()
   const child = createTopic('Child')
@@ -21,6 +21,7 @@ function thirdLevelNode(
   if (markers) grandchild.markers = markers
   if (extras?.notes) grandchild.notes = extras.notes
   if (extras?.hyperlink) grandchild.hyperlink = extras.hyperlink
+  if (extras?.image) grandchild.image = extras.image
   child.children.push(grandchild)
   doc.root.children.push(child)
 
@@ -171,5 +172,31 @@ describe('TopicNodeView', () => {
     })
 
     expect(wrapper.find('[data-node-indicators]').exists()).toBe(false)
+  })
+
+  it('opens the image preview from the node image', async () => {
+    const node = thirdLevelNode(undefined, undefined, {
+      image: { src: 'data:image/png;base64,AAAA', width: 100, height: 80 },
+    })
+    const wrapper = mount(TopicNodeView, {
+      props: {
+        node,
+        selected: false,
+        editing: false,
+        theme: resolveTheme('classic'),
+      },
+      global: { plugins: [pinia] },
+    })
+
+    const image = wrapper.get('[data-node-image] img')
+    await image.trigger('dblclick')
+
+    expect(wrapper.emitted('openImage')?.[0]?.[0]).toBe(node.id)
+    expect(wrapper.emitted('edit')).toBeUndefined()
+
+    const zoom = wrapper.get('[data-node-image-zoom]')
+    await zoom.trigger('click')
+
+    expect(wrapper.emitted('openImage')?.[1]?.[0]).toBe(node.id)
   })
 })

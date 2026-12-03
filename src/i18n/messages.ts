@@ -333,6 +333,9 @@ const zh = {
   'image.tooLarge': '图片超过 3 MB，请换一张或先压缩',
   'image.noImage': '剪贴板中没有图片',
   'image.pasteUnsupported': '当前环境不支持从剪贴板读取图片',
+  'image.preview': '查看大图',
+  'image.previewHint': '双击图片查看大图',
+  'image.close': '关闭预览',
 
   'notes.title': '备注',
   'notes.placeholder': '输入备注，支持 Markdown',
@@ -755,6 +758,9 @@ const en: Record<keyof typeof zh, string> = {
   'image.tooLarge': 'The image is larger than 3 MB. Try a smaller image.',
   'image.noImage': 'The clipboard does not contain an image',
   'image.pasteUnsupported': 'Reading images from the clipboard is not supported here',
+  'image.preview': 'View image',
+  'image.previewHint': 'Double-click the image to view it',
+  'image.close': 'Close preview',
 
   'notes.title': 'Notes',
   'notes.placeholder': 'Write a note. Markdown is supported.',

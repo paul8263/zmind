@@ -7,9 +7,11 @@ import { openFileDialog, isDesktop, readBinaryFile } from '@/lib/fileBridge'
 import { imageMimeFromPath, imageRefFromProcessed, processImage } from '@/lib/image'
 import { useAssetStore } from '@/stores/assets'
 import { useDocumentStore } from '@/stores/document'
+import { useUiStore } from '@/stores/ui'
 
 const docStore = useDocumentStore()
 const assets = useAssetStore()
+const uiStore = useUiStore()
 const { t } = useI18n()
 
 const errorKey = ref<string | null>(null)
@@ -101,6 +103,11 @@ function removeImage() {
   const node = selected.value
   if (node) docStore.setNodeImage(node.id, null)
 }
+
+function openPreview() {
+  const value = image.value
+  if (value) uiStore.openImagePreview(value)
+}
 </script>
 
 <template>
@@ -116,13 +123,17 @@ function removeImage() {
     </p>
 
     <template v-else>
-      <div
+      <button
         v-if="preview"
-        class="flex min-h-32 items-center justify-center overflow-hidden rounded-md border border-border bg-background p-2"
+        type="button"
+        class="flex min-h-32 w-full cursor-zoom-in items-center justify-center overflow-hidden rounded-md border border-border bg-background p-2"
+        :title="t('image.preview')"
+        :aria-label="t('image.preview')"
         data-image-preview
+        @click="openPreview"
       >
         <img :src="preview" class="max-h-48 max-w-full object-contain" alt="" />
-      </div>
+      </button>
       <div
         v-else
         class="flex min-h-32 items-center justify-center rounded-md border border-dashed border-border text-xs text-muted-foreground"

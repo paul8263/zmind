@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 
+import type { ImageRef } from '@/domain/model/types'
 import type { Locale } from '@/i18n/messages'
 
 export type InspectorTab = 'style' | 'notes' | 'image' | 'theme' | 'markers'
@@ -81,6 +82,7 @@ export const useUiStore = defineStore('ui', {
     inspectorTab: 'style' as InspectorTab,
     onboardingOpen: read(KEYS.onboarded, '0') !== '1',
     aboutOpen: false,
+    imagePreview: null as ImageRef | null,
   }),
   actions: {
     setDark(value: boolean) {
@@ -132,6 +134,12 @@ export const useUiStore = defineStore('ui', {
     },
     closeAbout() {
       this.aboutOpen = false
+    },
+    openImagePreview(image: ImageRef) {
+      this.imagePreview = image
+    },
+    closeImagePreview() {
+      this.imagePreview = null
     },
   },
 })
