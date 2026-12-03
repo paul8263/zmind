@@ -240,7 +240,7 @@ export const useFileStore = defineStore('file', {
     async initialize() {
       if (!isDesktop()) return
 
-      void this.syncNativeRecentFiles()
+      await this.syncNativeRecentFiles()
 
       const pendingPath = await takePendingOpenFile().catch(() => null)
       if (pendingPath) {

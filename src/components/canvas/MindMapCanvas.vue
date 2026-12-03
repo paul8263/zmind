@@ -603,7 +603,17 @@ let panning = false
 let lastPointerX = 0
 let lastPointerY = 0
 let hasFitted = false
+let startupAutoFit = true
+let startupAutoFitTimer: ReturnType<typeof setTimeout> | null = null
 let resizeObserver: ResizeObserver | null = null
+
+function stopStartupAutoFit() {
+  startupAutoFit = false
+  if (startupAutoFitTimer) {
+    clearTimeout(startupAutoFitTimer)
+    startupAutoFitTimer = null
+  }
+}
 
 function containerSize() {
   const element = containerRef.value
@@ -1689,9 +1699,23 @@ onMounted(() => {
     resizeObserver = new ResizeObserver(() => {
       measureContainer()
       closeContextMenu()
-      if (!hasFitted) fitToView()
+      if (!hasFitted || startupAutoFit) fitToView()
     })
     resizeObserver.observe(containerRef.value)
+
+    containerRef.value.addEventListener('pointerdown', stopStartupAutoFit, {
+      capture: true,
+      once: true,
+    })
+    containerRef.value.addEventListener('wheel', stopStartupAutoFit, {
+      capture: true,
+      once: true,
+    })
+    containerRef.value.addEventListener('keydown', stopStartupAutoFit, {
+      capture: true,
+      once: true,
+    })
+    startupAutoFitTimer = setTimeout(stopStartupAutoFit, 1500)
   }
 })
 
@@ -1700,6 +1724,10 @@ onBeforeUnmount(() => {
   window.removeEventListener('pointerdown', onWindowPointerDown)
   window.removeEventListener('blur', onWindowBlur)
   resizeObserver?.disconnect()
+  containerRef.value?.removeEventListener('pointerdown', stopStartupAutoFit, true)
+  containerRef.value?.removeEventListener('wheel', stopStartupAutoFit, true)
+  containerRef.value?.removeEventListener('keydown', stopStartupAutoFit, true)
+  if (startupAutoFitTimer) clearTimeout(startupAutoFitTimer)
   if (interactionTimer) clearTimeout(interactionTimer)
 })
 </script>

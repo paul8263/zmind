@@ -8,7 +8,8 @@ import {
 
 import { isDesktop } from '@/lib/fileBridge'
 
-const STORAGE_KEY = 'zmind.ui.windowState'
+const STORAGE_KEY = 'zmind.ui.windowState.v2'
+const LEGACY_STORAGE_KEY = 'zmind.ui.windowState'
 
 export interface StoredWindowState {
   x: number
@@ -90,7 +91,7 @@ export function useWindowState() {
       }
 
       const position = await window.outerPosition()
-      const size = await window.outerSize()
+      const size = await window.innerSize()
       lastNormal = {
         x: position.x,
         y: position.y,
@@ -117,6 +118,11 @@ export function useWindowState() {
 
     try {
       const window = getCurrentWindow()
+      try {
+        localStorage.removeItem(LEGACY_STORAGE_KEY)
+      } catch {
+        // Storage may be unavailable; the legacy key is only a convenience.
+      }
       const saved = readState()
 
       if (saved) {
@@ -135,7 +141,7 @@ export function useWindowState() {
         }
       } else {
         const position = await window.outerPosition().catch(() => null)
-        const size = await window.outerSize().catch(() => null)
+        const size = await window.innerSize().catch(() => null)
         if (position && size) {
           lastNormal = {
             x: position.x,

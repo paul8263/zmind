@@ -280,8 +280,17 @@ fn set_menu_locale(app: tauri::AppHandle, locale: String) -> Result<(), String> 
         .lock()
         .map(|items| items.clone())
         .unwrap_or_default();
+    let changed = app
+        .state::<MenuLocale>()
+        .0
+        .lock()
+        .map(|current| *current != locale)
+        .unwrap_or(true);
     if let Ok(mut current) = app.state::<MenuLocale>().0.lock() {
         *current = locale.clone();
+    }
+    if !changed {
+        return Ok(());
     }
     let menu = build_menu(&app, &locale, &recent).map_err(|error| error.to_string())?;
     app.set_menu(menu).map_err(|error| error.to_string())?;
@@ -291,8 +300,17 @@ fn set_menu_locale(app: tauri::AppHandle, locale: String) -> Result<(), String> 
 #[tauri::command]
 fn set_recent_files(app: tauri::AppHandle, paths: Vec<String>) -> Result<(), String> {
     let recent: Vec<String> = paths.into_iter().take(8).collect();
+    let changed = app
+        .state::<RecentFiles>()
+        .0
+        .lock()
+        .map(|current| *current != recent)
+        .unwrap_or(true);
     if let Ok(mut current) = app.state::<RecentFiles>().0.lock() {
         *current = recent.clone();
+    }
+    if !changed {
+        return Ok(());
     }
 
     let locale = app
@@ -324,6 +342,16 @@ pub fn run() {
 
             let menu = build_menu(app.handle(), system_menu_locale(), &[])?;
             app.handle().set_menu(menu)?;
+
+            let window_handle = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(5));
+                if let Some(window) = window_handle.get_webview_window("main") {
+                    if !window.is_visible().unwrap_or(true) {
+                        let _ = window.show();
+                    }
+                }
+            });
             Ok(())
         })
         .on_menu_event(|app, event| {

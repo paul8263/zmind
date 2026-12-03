@@ -17,7 +17,7 @@ import {
   Undo2,
   X,
 } from '@lucide/vue'
-import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 
 import AboutDialog from '@/components/about/AboutDialog.vue'
 import MindMapCanvas from '@/components/canvas/MindMapCanvas.vue'
@@ -70,6 +70,7 @@ const structures = computed<{ value: Structure; label: string }[]>(() => [
 let unlistenMenu: UnlistenFn | undefined
 let unlistenOpenFile: UnlistenFn | undefined
 let unlistenClose: UnlistenFn | undefined
+let showFallbackTimer: ReturnType<typeof setTimeout> | null = null
 
 fileStore.startTracking()
 
@@ -323,26 +324,52 @@ function clearRecent() {
   fileStore.clearRecent()
 }
 
+async function showWindow() {
+  if (!isDesktop()) return
+
+  try {
+    await getCurrentWindow().show()
+  } catch {
+    // If showing fails the window is already visible or the app is shutting down.
+  }
+}
+
 onMounted(async () => {
   window.addEventListener('keydown', onWindowKeyDown)
-  void windowState.start()
   void imageDrop.start()
 
   if (isDesktop()) {
-    unlistenMenu = await listen<string>('menu-action', (event) =>
-      void handleMenuAction(event.payload),
-    ).catch(() => undefined)
-    unlistenOpenFile = await listen<string>('open-file', (event) =>
-      fileStore.requestOpenPath(event.payload),
-    ).catch(() => undefined)
-    unlistenClose = await getCurrentWindow()
-      .onCloseRequested((event) => {
-        if (!fileStore.isDirty) return
-        event.preventDefault()
-        fileStore.requestExit()
-      })
-      .catch(() => undefined)
-    await setMenuLocale(uiStore.locale).catch(() => undefined)
+    showFallbackTimer = setTimeout(() => {
+      showFallbackTimer = null
+      void showWindow()
+    }, 3000)
+
+    try {
+      await windowState.start()
+      unlistenMenu = await listen<string>('menu-action', (event) =>
+        void handleMenuAction(event.payload),
+      ).catch(() => undefined)
+      unlistenOpenFile = await listen<string>('open-file', (event) =>
+        fileStore.requestOpenPath(event.payload),
+      ).catch(() => undefined)
+      unlistenClose = await getCurrentWindow()
+        .onCloseRequested((event) => {
+          if (!fileStore.isDirty) return
+          event.preventDefault()
+          fileStore.requestExit()
+        })
+        .catch(() => undefined)
+      await setMenuLocale(uiStore.locale).catch(() => undefined)
+      await fileStore.initialize()
+      await nextTick()
+    } finally {
+      if (showFallbackTimer) {
+        clearTimeout(showFallbackTimer)
+        showFallbackTimer = null
+      }
+      await showWindow()
+    }
+    return
   }
 
   await fileStore.initialize()
@@ -352,6 +379,10 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onWindowKeyDown)
   windowState.stop()
   imageDrop.stop()
+  if (showFallbackTimer) {
+    clearTimeout(showFallbackTimer)
+    showFallbackTimer = null
+  }
   unlistenMenu?.()
   unlistenOpenFile?.()
   unlistenClose?.()
