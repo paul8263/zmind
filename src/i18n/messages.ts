@@ -335,6 +335,7 @@ const zh = {
   'image.pasteUnsupported': '当前环境不支持从剪贴板读取图片',
   'image.preview': '查看大图',
   'image.previewHint': '双击图片查看大图',
+  'image.previewControls': '滚轮缩放 · 拖动平移 · 双击重置',
   'image.close': '关闭预览',
 
   'notes.title': '备注',
@@ -760,6 +761,7 @@ const en: Record<keyof typeof zh, string> = {
   'image.pasteUnsupported': 'Reading images from the clipboard is not supported here',
   'image.preview': 'View image',
   'image.previewHint': 'Double-click the image to view it',
+  'image.previewControls': 'Scroll to zoom · Drag to pan · Double-click to reset',
   'image.close': 'Close preview',
 
   'notes.title': 'Notes',

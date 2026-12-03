@@ -234,7 +234,32 @@ test('inserts an image into a topic without squeezing the title', async ({ page 
 
   await image.dblclick()
   await expect(page.locator('[data-image-preview-dialog]')).toBeVisible()
-  await expect(page.locator('[data-image-preview-image]')).toBeVisible()
+  const preview = page.locator('[data-image-preview-image]')
+  await expect(preview).toBeVisible()
+
+  const initialTransform = await preview.evaluate((element) => getComputedStyle(element).transform)
+  await preview.hover()
+  await page.mouse.wheel(0, -300)
+  const zoomedTransform = await preview.evaluate((element) => getComputedStyle(element).transform)
+  expect(zoomedTransform).not.toBe(initialTransform)
+
+  const previewBox = await preview.boundingBox()
+  expect(previewBox).not.toBeNull()
+  if (!previewBox) throw new Error('missing preview image box')
+  await page.mouse.move(
+    previewBox.x + previewBox.width / 2,
+    previewBox.y + previewBox.height / 2,
+  )
+  await page.mouse.down()
+  await page.mouse.move(
+    previewBox.x + previewBox.width / 2 + 60,
+    previewBox.y + previewBox.height / 2 + 40,
+    { steps: 5 },
+  )
+  await page.mouse.up()
+  const pannedTransform = await preview.evaluate((element) => getComputedStyle(element).transform)
+  expect(pannedTransform).not.toBe(zoomedTransform)
+
   await page.keyboard.press('Escape')
   await expect(page.locator('[data-image-preview-dialog]')).toBeHidden()
 

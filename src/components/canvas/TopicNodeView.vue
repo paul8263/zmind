@@ -214,7 +214,7 @@ function handleContextMenu(event: MouseEvent) {
         />
         <button
           type="button"
-          class="absolute top-1 right-1 flex size-[18px] items-center justify-center rounded border border-border bg-card/90 text-muted-foreground shadow-sm transition-opacity hover:text-foreground"
+          class="absolute top-1 right-1 flex size-7 items-center justify-center rounded-md border border-border bg-card/90 text-muted-foreground shadow-sm transition-opacity hover:text-foreground"
           :class="
             selected
               ? 'pointer-events-auto opacity-100'
@@ -227,7 +227,7 @@ function handleContextMenu(event: MouseEvent) {
           @dblclick.stop
           @click.stop="emit('openImage', node.id)"
         >
-          <ZoomIn class="size-3" />
+          <ZoomIn class="size-4" />
         </button>
       </div>
     </div>
