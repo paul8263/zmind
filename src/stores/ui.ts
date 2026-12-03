@@ -18,6 +18,12 @@ const KEYS = {
   onboarded: 'zmind.ui.onboarded',
 }
 
+let inspectorTabGuard: ((apply: () => void) => void) | null = null
+
+export function registerInspectorTabGuard(guard: ((apply: () => void) => void) | null) {
+  inspectorTabGuard = guard
+}
+
 function read(key: string, fallback: string): string {
   if (typeof localStorage === 'undefined') return fallback
 
@@ -108,19 +114,36 @@ export const useUiStore = defineStore('ui', {
       write(KEYS.outlineWidth, String(this.outlineWidth))
     },
     toggleInspector() {
+      if (this.inspectorOpen && inspectorTabGuard) {
+        inspectorTabGuard(() => {
+          this.inspectorOpen = false
+          write(KEYS.inspector, '0')
+        })
+        return
+      }
+
       this.inspectorOpen = !this.inspectorOpen
       write(KEYS.inspector, this.inspectorOpen ? '1' : '0')
     },
     setInspectorTab(tab: InspectorTab) {
+      if (tab === this.inspectorTab) return
+
+      if (inspectorTabGuard) {
+        inspectorTabGuard(() => {
+          this.inspectorTab = tab
+        })
+        return
+      }
+
       this.inspectorTab = tab
     },
     openMarkers() {
       this.inspectorOpen = true
-      this.inspectorTab = 'markers'
+      this.setInspectorTab('markers')
     },
     openNotes() {
       this.inspectorOpen = true
-      this.inspectorTab = 'content'
+      this.setInspectorTab('content')
     },
     openOnboarding() {
       this.onboardingOpen = true

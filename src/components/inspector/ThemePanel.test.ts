@@ -1,11 +1,12 @@
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { nextTick } from 'vue'
 
 import { DEFAULT_THEME_ID, type MindMapTheme } from '@/domain/theme'
 import { useDocumentStore } from '@/stores/document'
 import { useThemeStore } from '@/stores/theme'
+import { registerInspectorTabGuard, useUiStore } from '@/stores/ui'
 
 import InspectorColorRow from './InspectorColorRow.vue'
 import ThemePanel from './ThemePanel.vue'
@@ -31,6 +32,10 @@ describe('ThemePanel', () => {
     localStorage.clear()
     pinia = createPinia()
     setActivePinia(pinia)
+  })
+
+  afterEach(() => {
+    registerInspectorTabGuard(null)
   })
 
   function mountPanel() {
@@ -207,5 +212,34 @@ describe('ThemePanel', () => {
     expect(themeStore.documentThemes[0]?.id).toBe(documentTheme.id)
     expect(themeStore.customThemes).toHaveLength(1)
     expect(themeStore.customThemes[0]?.id).toBe(documentTheme.id)
+  })
+
+  it('confirms before leaving the theme tab with unsaved edits', async () => {
+    const { themeStore, wrapper } = mountPanel()
+    const uiStore = useUiStore()
+    uiStore.inspectorTab = 'theme'
+
+    await wrapper.get('[data-theme-edit]').trigger('click')
+    const row = wrapper
+      .findAllComponents(InspectorColorRow)
+      .find((item) => item.props('name') === 'theme-canvas')
+    row?.vm.$emit('change', '#123456')
+    await nextTick()
+
+    uiStore.setInspectorTab('style')
+    await nextTick()
+    expect(uiStore.inspectorTab).toBe('theme')
+    expect(wrapper.find('[data-theme-switch-dialog]').exists()).toBe(true)
+
+    await wrapper.get('[data-theme-switch-cancel]').trigger('click')
+    expect(uiStore.inspectorTab).toBe('theme')
+    expect(themeStore.previewTheme?.canvasBg).toBe('#123456')
+
+    uiStore.setInspectorTab('style')
+    await nextTick()
+    await wrapper.get('[data-theme-switch-confirm]').trigger('click')
+
+    expect(uiStore.inspectorTab).toBe('style')
+    expect(themeStore.previewTheme).toBeNull()
   })
 })

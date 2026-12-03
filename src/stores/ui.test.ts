@@ -1,13 +1,17 @@
 // @vitest-environment node
 
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { useUiStore } from './ui'
+import { registerInspectorTabGuard, useUiStore } from './ui'
 
 describe('ui store', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+  })
+
+  afterEach(() => {
+    registerInspectorTabGuard(null)
   })
 
   it('toggles dark mode and locale', () => {
@@ -52,5 +56,30 @@ describe('ui store', () => {
 
     store.setInspectorTab('theme')
     expect(store.inspectorTab).toBe('theme')
+  })
+
+  it('defers tab and panel changes while a leave guard is registered', () => {
+    const store = useUiStore()
+    const pending: { apply: (() => void) | null } = { apply: null }
+    registerInspectorTabGuard((callback) => {
+      pending.apply = callback
+    })
+
+    store.setInspectorTab('content')
+    expect(store.inspectorTab).toBe('style')
+
+    pending.apply?.()
+    expect(store.inspectorTab).toBe('content')
+
+    store.setInspectorTab('theme')
+    pending.apply = null
+    registerInspectorTabGuard((callback) => {
+      pending.apply = callback
+    })
+    store.toggleInspector()
+    expect(store.inspectorOpen).toBe(true)
+
+    ;(pending.apply as (() => void) | null)?.()
+    expect(store.inspectorOpen).toBe(false)
   })
 })

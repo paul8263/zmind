@@ -12,6 +12,7 @@ import {
 import { useI18n } from '@/i18n'
 import { useDocumentStore } from '@/stores/document'
 import { useThemeStore } from '@/stores/theme'
+import { registerInspectorTabGuard } from '@/stores/ui'
 
 import { COLOR_PALETTE } from './colorPalette'
 import InspectorColorRow from './InspectorColorRow.vue'
@@ -33,6 +34,7 @@ const pendingSwitch = ref<{
   item: MindMapTheme
   source: ThemeSource
 } | null>(null)
+const pendingLeave = ref<(() => void) | null>(null)
 const createBaseline = ref<DraftSnapshot | null>(null)
 const saveToLibrary = ref(false)
 const draftName = ref('')
@@ -251,6 +253,28 @@ function confirmSwitch() {
   beginEdit(pending.item, pending.source)
 }
 
+function requestLeave(apply: () => void) {
+  if (creating.value && hasUnsavedChanges()) {
+    pendingLeave.value = apply
+    return
+  }
+
+  if (creating.value) cancelEdit()
+  apply()
+}
+
+function confirmDiscard() {
+  const leave = pendingLeave.value
+  pendingLeave.value = null
+  if (leave) {
+    cancelEdit()
+    leave()
+    return
+  }
+
+  confirmSwitch()
+}
+
 function onDraftColor(
   key: 'canvasBg' | 'rootFill' | 'rootText' | 'branchText' | 'nodeFill' | 'nodeText',
   color: string,
@@ -360,16 +384,21 @@ function onKeydown(event: KeyboardEvent) {
     return
   }
 
-  if (pendingSwitch.value) {
+  if (pendingSwitch.value || pendingLeave.value) {
     event.preventDefault()
     event.stopPropagation()
     pendingSwitch.value = null
+    pendingLeave.value = null
   }
 }
 
-onMounted(() => window.addEventListener('keydown', onKeydown, true))
+onMounted(() => {
+  window.addEventListener('keydown', onKeydown, true)
+  registerInspectorTabGuard(requestLeave)
+})
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown, true)
+  registerInspectorTabGuard(null)
   if (editingId.value) {
     const original = originalThemeId.value
     themeStore.clearPreview()
@@ -752,13 +781,13 @@ onBeforeUnmount(() => {
     </div>
 
     <div
-      v-if="pendingSwitch"
+      v-if="pendingSwitch || pendingLeave"
       class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/20 p-6 backdrop-blur-[2px]"
       data-theme-switch-dialog
       role="dialog"
       aria-modal="true"
       :aria-label="t('theme.unsavedTitle')"
-      @pointerdown.self="pendingSwitch = null"
+      @pointerdown.self="pendingSwitch = null; pendingLeave = null"
       @wheel.stop
     >
       <div class="w-full max-w-sm rounded-xl border border-border bg-card p-5 shadow-2xl">
@@ -769,7 +798,7 @@ onBeforeUnmount(() => {
             type="button"
             class="rounded-md border border-border px-3 py-1.5 text-xs hover:bg-accent"
             data-theme-switch-cancel
-            @click="pendingSwitch = null"
+            @click="pendingSwitch = null; pendingLeave = null"
           >
             {{ t('app.cancel') }}
           </button>
@@ -777,7 +806,7 @@ onBeforeUnmount(() => {
             type="button"
             class="rounded-md bg-amber-500 px-3 py-1.5 text-xs text-white hover:bg-amber-600"
             data-theme-switch-confirm
-            @click="confirmSwitch"
+            @click="confirmDiscard"
           >
             {{ t('theme.discardAndSwitch') }}
           </button>
