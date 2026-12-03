@@ -75,7 +75,7 @@ test('searches notes and replaces titles', async ({ page }) => {
 
   await page.locator('[data-toggle-inspector]').click()
   await branch.click()
-  await page.locator('[data-inspector-tab="notes"]').click()
+  await page.locator('[data-inspector-tab="content"]').click()
   await page.locator('[data-notes-input]').fill('a friendly reminder')
   await page.locator('[data-notes-preview-toggle]').click()
   await expect(branch.locator('[data-node-indicator="notes"]')).toBeVisible()
@@ -103,7 +103,7 @@ test('edits notes, previews markdown and links to another topic', async ({ page 
   await page.locator('[data-toggle-inspector]').click()
   const branch = page.locator('[data-node-id][data-depth="1"]').filter({ hasText: '快速记录' })
   await branch.click()
-  await page.locator('[data-inspector-tab="notes"]').click()
+  await page.locator('[data-inspector-tab="content"]').click()
 
   await page.locator('[data-notes-input]').fill('Hello **world**')
   await page.locator('[data-notes-preview-toggle]').click()
@@ -123,7 +123,7 @@ test('keeps a hyperlink after the node loses focus and is reselected', async ({ 
   await page.locator('[data-toggle-inspector]').click()
   const branch = page.locator('[data-node-id][data-depth="1"]').filter({ hasText: '快速记录' })
   await branch.click()
-  await page.locator('[data-inspector-tab="notes"]').click()
+  await page.locator('[data-inspector-tab="content"]').click()
 
   const input = page.locator('[data-notes-link-input]')
   await input.fill('example.com')

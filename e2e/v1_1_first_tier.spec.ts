@@ -208,7 +208,7 @@ test('inserts an image into a topic without squeezing the title', async ({ page 
 
   await page.locator('[data-toggle-inspector]').click()
   await branch.click()
-  await page.locator('[data-inspector-tab="image"]').click()
+  await page.locator('[data-inspector-tab="content"]').click()
 
   const chooserPromise = page.waitForEvent('filechooser')
   await page.locator('[data-image-insert]').click()

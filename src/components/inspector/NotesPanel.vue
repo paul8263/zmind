@@ -13,6 +13,8 @@ import NodePickerDialog from './NodePickerDialog.vue'
 
 type LinkError = '' | 'invalid' | 'protocol' | 'self' | 'missing' | 'open-failed'
 
+defineProps<{ embedded?: boolean }>()
+
 const docStore = useDocumentStore()
 const { t } = useI18n()
 const { openLink } = useNodeNavigation()
@@ -251,15 +253,15 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="space-y-5 p-3" data-notes-panel>
+  <div :class="embedded ? 'space-y-5' : 'space-y-5 p-3'" data-notes-panel>
     <p
-      v-if="docStore.hasMultiSelection"
+      v-if="!embedded && docStore.hasMultiSelection"
       class="py-6 text-center text-xs text-muted-foreground"
       data-notes-multi
     >
       {{ t('inspector.multiNotes') }}
     </p>
-    <p v-else-if="!selected" class="py-6 text-center text-xs text-muted-foreground">
+    <p v-else-if="!embedded && !selected" class="py-6 text-center text-xs text-muted-foreground">
       {{ t('inspector.noSelection') }}
     </p>
 

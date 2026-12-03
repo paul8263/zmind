@@ -14,6 +14,8 @@ const assets = useAssetStore()
 const uiStore = useUiStore()
 const { t } = useI18n()
 
+defineProps<{ embedded?: boolean }>()
+
 const errorKey = ref<string | null>(null)
 const busy = ref(false)
 const selected = computed(() => docStore.selectedNode)
@@ -111,14 +113,14 @@ function openPreview() {
 </script>
 
 <template>
-  <div class="space-y-4 p-3" data-image-panel>
+  <div :class="embedded ? 'space-y-4' : 'space-y-4 p-3'" data-image-panel>
     <p
-      v-if="docStore.hasMultiSelection"
+      v-if="!embedded && docStore.hasMultiSelection"
       class="py-6 text-center text-xs text-muted-foreground"
     >
       {{ t('inspector.multiSelection', { count: docStore.selectionCount }) }}
     </p>
-    <p v-else-if="!selected" class="py-6 text-center text-xs text-muted-foreground">
+    <p v-else-if="!embedded && !selected" class="py-6 text-center text-xs text-muted-foreground">
       {{ t('inspector.noSelection') }}
     </p>
 

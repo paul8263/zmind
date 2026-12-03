@@ -209,11 +209,13 @@ const zh = {
   'topic.collapse': '折叠',
 
   'inspector.style': '样式',
+  'inspector.content': '内容',
   'inspector.theme': '主题',
   'inspector.markers': '标记',
   'inspector.title': '主题属性',
   'inspector.noSelection': '选择一个主题后即可编辑样式',
   'inspector.close': '关闭面板',
+  'inspector.multiContent': '已选择 {count} 个主题，请选择单个主题以编辑内容',
 
   'markers.title': '主题标记',
   'markers.noSelection': '选择一个主题后即可添加标记',
@@ -635,11 +637,13 @@ const en: Record<keyof typeof zh, string> = {
   'topic.collapse': 'Collapse',
 
   'inspector.style': 'Style',
+  'inspector.content': 'Content',
   'inspector.theme': 'Theme',
   'inspector.markers': 'Markers',
   'inspector.title': 'Topic properties',
   'inspector.noSelection': 'Select a topic to edit its style',
   'inspector.close': 'Close panel',
+  'inspector.multiContent': '{count} topics selected. Select a single topic to edit its content',
 
   'markers.title': 'Topic markers',
   'markers.noSelection': 'Select a topic to add markers',

@@ -3,7 +3,7 @@ import { defineStore } from 'pinia'
 import type { ImageRef } from '@/domain/model/types'
 import type { Locale } from '@/i18n/messages'
 
-export type InspectorTab = 'style' | 'notes' | 'image' | 'theme' | 'markers'
+export type InspectorTab = 'style' | 'content' | 'theme' | 'markers'
 
 export const OUTLINE_WIDTH_MIN = 200
 export const OUTLINE_WIDTH_MAX = 560
@@ -120,7 +120,7 @@ export const useUiStore = defineStore('ui', {
     },
     openNotes() {
       this.inspectorOpen = true
-      this.inspectorTab = 'notes'
+      this.inspectorTab = 'content'
     },
     openOnboarding() {
       this.onboardingOpen = true

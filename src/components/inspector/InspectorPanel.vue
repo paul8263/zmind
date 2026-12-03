@@ -7,10 +7,9 @@ import { useI18n } from '@/i18n'
 import { useDocumentStore } from '@/stores/document'
 import { useUiStore } from '@/stores/ui'
 
+import ContentPanel from './ContentPanel.vue'
 import EntityPanel from './EntityPanel.vue'
-import ImagePanel from './ImagePanel.vue'
 import MarkerPanel from './MarkerPanel.vue'
-import NotesPanel from './NotesPanel.vue'
 import StylePanel from './StylePanel.vue'
 import ThemePanel from './ThemePanel.vue'
 
@@ -20,8 +19,7 @@ const { t } = useI18n()
 
 const tabs = [
   { value: 'style', labelKey: 'inspector.style' },
-  { value: 'notes', labelKey: 'inspector.notes' },
-  { value: 'image', labelKey: 'inspector.image' },
+  { value: 'content', labelKey: 'inspector.content' },
   { value: 'markers', labelKey: 'inspector.markers' },
   { value: 'theme', labelKey: 'inspector.theme' },
 ] as const
@@ -106,8 +104,7 @@ const entityTitle = computed(() => {
 
       <div class="min-h-0 flex-1 overflow-auto">
         <StylePanel v-if="uiStore.inspectorTab === 'style'" />
-        <NotesPanel v-else-if="uiStore.inspectorTab === 'notes'" />
-        <ImagePanel v-else-if="uiStore.inspectorTab === 'image'" />
+        <ContentPanel v-else-if="uiStore.inspectorTab === 'content'" />
         <MarkerPanel v-else-if="uiStore.inspectorTab === 'markers'" />
         <ThemePanel v-else />
       </div>
