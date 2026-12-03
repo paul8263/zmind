@@ -70,4 +70,14 @@ describe('ThemePanel', () => {
     expect(themeStore.customThemes[0]?.name.zh).toBe('Edited theme')
     expect(themeStore.customThemes[0]?.name.en).toBe('Edited theme')
   })
+
+  it('uses the shared color picker for theme colors', async () => {
+    const { wrapper } = mountPanel()
+
+    await wrapper.get('[data-theme-edit]').trigger('click')
+
+    expect(wrapper.find('input[type="color"]').exists()).toBe(false)
+    expect(wrapper.find('[data-color-row="theme-canvas"]').exists()).toBe(true)
+    expect(wrapper.findAll('[data-color-row^="theme-palette-"]')).toHaveLength(3)
+  })
 })

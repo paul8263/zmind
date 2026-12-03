@@ -13,6 +13,9 @@ import { useI18n } from '@/i18n'
 import { useDocumentStore } from '@/stores/document'
 import { useThemeStore } from '@/stores/theme'
 
+import { COLOR_PALETTE } from './colorPalette'
+import InspectorColorRow from './InspectorColorRow.vue'
+
 const docStore = useDocumentStore()
 const themeStore = useThemeStore()
 const { theme } = useLayout()
@@ -79,13 +82,13 @@ function cancelEdit() {
 
 function onDraftColor(
   key: 'canvasBg' | 'rootFill' | 'rootText' | 'branchText' | 'nodeFill' | 'nodeText',
-  event: Event,
+  color: string,
 ) {
-  draft[key] = (event.target as HTMLInputElement).value
+  draft[key] = color
 }
 
-function onPaletteColor(index: number, event: Event) {
-  draft.palette[index] = (event.target as HTMLInputElement).value
+function onPaletteColor(index: number, color: string) {
+  draft.palette[index] = color
 }
 
 function saveCustom() {
@@ -307,74 +310,76 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
         <h4 class="text-[11px] font-semibold text-muted-foreground">
           {{ t('theme.colors.palette') }}
         </h4>
-        <div class="grid grid-cols-6 gap-1">
-          <input
+        <div class="space-y-1.5">
+          <InspectorColorRow
             v-for="(color, index) in draft.palette"
             :key="index"
-            type="color"
-            class="h-7 w-full cursor-pointer rounded border border-border bg-transparent p-0"
+            :name="`theme-palette-${index}`"
+            :label="t('theme.colors.paletteIndex', { index: index + 1 })"
             :value="color"
-            :aria-label="`${t('theme.colors.palette')} ${index + 1}`"
+            :is-default="true"
+            :show-reset="false"
+            :palette="COLOR_PALETTE"
             @change="onPaletteColor(index, $event)"
           />
         </div>
       </div>
 
-      <div class="space-y-2">
-        <label class="flex items-center justify-between gap-2">
-          <span class="text-xs text-muted-foreground">{{ t('theme.colors.canvas') }}</span>
-          <input
-            type="color"
-            class="size-6 cursor-pointer rounded border border-border bg-transparent p-0"
-            :value="draft.canvasBg"
-            @change="onDraftColor('canvasBg', $event)"
-          />
-        </label>
-        <label class="flex items-center justify-between gap-2">
-          <span class="text-xs text-muted-foreground">{{ t('theme.colors.rootFill') }}</span>
-          <input
-            type="color"
-            class="size-6 cursor-pointer rounded border border-border bg-transparent p-0"
-            :value="draft.rootFill"
-            @change="onDraftColor('rootFill', $event)"
-          />
-        </label>
-        <label class="flex items-center justify-between gap-2">
-          <span class="text-xs text-muted-foreground">{{ t('theme.colors.rootText') }}</span>
-          <input
-            type="color"
-            class="size-6 cursor-pointer rounded border border-border bg-transparent p-0"
-            :value="draft.rootText"
-            @change="onDraftColor('rootText', $event)"
-          />
-        </label>
-        <label class="flex items-center justify-between gap-2">
-          <span class="text-xs text-muted-foreground">{{ t('theme.colors.branchText') }}</span>
-          <input
-            type="color"
-            class="size-6 cursor-pointer rounded border border-border bg-transparent p-0"
-            :value="draft.branchText"
-            @change="onDraftColor('branchText', $event)"
-          />
-        </label>
-        <label class="flex items-center justify-between gap-2">
-          <span class="text-xs text-muted-foreground">{{ t('theme.colors.nodeFill') }}</span>
-          <input
-            type="color"
-            class="size-6 cursor-pointer rounded border border-border bg-transparent p-0"
-            :value="draft.nodeFill"
-            @change="onDraftColor('nodeFill', $event)"
-          />
-        </label>
-        <label class="flex items-center justify-between gap-2">
-          <span class="text-xs text-muted-foreground">{{ t('theme.colors.nodeText') }}</span>
-          <input
-            type="color"
-            class="size-6 cursor-pointer rounded border border-border bg-transparent p-0"
-            :value="draft.nodeText"
-            @change="onDraftColor('nodeText', $event)"
-          />
-        </label>
+      <div class="space-y-1.5">
+        <InspectorColorRow
+          name="theme-canvas"
+          :label="t('theme.colors.canvas')"
+          :value="draft.canvasBg"
+          :is-default="true"
+          :show-reset="false"
+          :palette="COLOR_PALETTE"
+          @change="onDraftColor('canvasBg', $event)"
+        />
+        <InspectorColorRow
+          name="theme-root-fill"
+          :label="t('theme.colors.rootFill')"
+          :value="draft.rootFill"
+          :is-default="true"
+          :show-reset="false"
+          :palette="COLOR_PALETTE"
+          @change="onDraftColor('rootFill', $event)"
+        />
+        <InspectorColorRow
+          name="theme-root-text"
+          :label="t('theme.colors.rootText')"
+          :value="draft.rootText"
+          :is-default="true"
+          :show-reset="false"
+          :palette="COLOR_PALETTE"
+          @change="onDraftColor('rootText', $event)"
+        />
+        <InspectorColorRow
+          name="theme-branch-text"
+          :label="t('theme.colors.branchText')"
+          :value="draft.branchText"
+          :is-default="true"
+          :show-reset="false"
+          :palette="COLOR_PALETTE"
+          @change="onDraftColor('branchText', $event)"
+        />
+        <InspectorColorRow
+          name="theme-node-fill"
+          :label="t('theme.colors.nodeFill')"
+          :value="draft.nodeFill"
+          :is-default="true"
+          :show-reset="false"
+          :palette="COLOR_PALETTE"
+          @change="onDraftColor('nodeFill', $event)"
+        />
+        <InspectorColorRow
+          name="theme-node-text"
+          :label="t('theme.colors.nodeText')"
+          :value="draft.nodeText"
+          :is-default="true"
+          :show-reset="false"
+          :palette="COLOR_PALETTE"
+          @change="onDraftColor('nodeText', $event)"
+        />
       </div>
 
       <div class="flex gap-2">

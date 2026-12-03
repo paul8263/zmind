@@ -13,6 +13,7 @@ const props = defineProps<{
   disabled?: boolean
   name?: string
   palette?: readonly string[]
+  showReset?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -199,6 +200,7 @@ function isActive(color: string): boolean {
         </PopoverPortal>
       </PopoverRoot>
       <button
+        v-if="props.showReset !== false"
         type="button"
         class="flex size-6 shrink-0 items-center justify-center rounded border border-transparent text-muted-foreground hover:border-border hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
         :title="t('style.useDefault')"

@@ -87,9 +87,14 @@ function updateBoundaryLabel(event: Event) {
   if (id) docStore.updateBoundary(id, { label: (event.target as HTMLInputElement).value })
 }
 
-function updateBoundaryColor(event: Event) {
+function updateBoundaryColor(color: string) {
   const id = boundary.value?.id
-  if (id) docStore.updateBoundary(id, { color: (event.target as HTMLInputElement).value })
+  if (id) docStore.updateBoundary(id, { color })
+}
+
+function resetBoundaryColor() {
+  const id = boundary.value?.id
+  if (id) docStore.updateBoundary(id, { color: undefined })
 }
 
 function updateSummaryTitle(event: Event) {
@@ -97,9 +102,14 @@ function updateSummaryTitle(event: Event) {
   if (id) docStore.updateSummary(id, { title: (event.target as HTMLInputElement).value })
 }
 
-function updateSummaryColor(event: Event) {
+function updateSummaryColor(color: string) {
   const id = summary.value?.id
-  if (id) docStore.updateSummary(id, { color: (event.target as HTMLInputElement).value })
+  if (id) docStore.updateSummary(id, { color })
+}
+
+function resetSummaryColor() {
+  const id = summary.value?.id
+  if (id) docStore.updateSummary(id, { color: undefined })
 }
 
 function removeCurrent() {
@@ -204,15 +214,15 @@ function removeCurrent() {
           @input="updateBoundaryLabel"
         />
       </label>
-      <label class="block space-y-1">
-        <span class="block text-xs text-muted-foreground">{{ t('entity.color') }}</span>
-        <input
-          type="color"
-          :value="boundary.color ?? '#e8590c'"
-          class="h-7 w-full rounded-md border border-border bg-background"
-          @input="updateBoundaryColor"
-        />
-      </label>
+      <InspectorColorRow
+        name="boundaryColor"
+        :label="t('entity.color')"
+        :value="boundary.color ?? '#e8590c'"
+        :is-default="boundary.color === undefined"
+        :palette="COLOR_PALETTE"
+        @change="updateBoundaryColor"
+        @reset="resetBoundaryColor"
+      />
       <p class="text-[11px] text-muted-foreground">
         {{ t('entity.nodeCount', { count: boundary.nodeIds.length }) }}
       </p>
@@ -231,15 +241,15 @@ function removeCurrent() {
           @input="updateSummaryTitle"
         />
       </label>
-      <label class="block space-y-1">
-        <span class="block text-xs text-muted-foreground">{{ t('entity.color') }}</span>
-        <input
-          type="color"
-          :value="summary.color ?? '#1c7ed6'"
-          class="h-7 w-full rounded-md border border-border bg-background"
-          @input="updateSummaryColor"
-        />
-      </label>
+      <InspectorColorRow
+        name="summaryColor"
+        :label="t('entity.color')"
+        :value="summary.color ?? '#1c7ed6'"
+        :is-default="summary.color === undefined"
+        :palette="COLOR_PALETTE"
+        @change="updateSummaryColor"
+        @reset="resetSummaryColor"
+      />
       <p class="text-[11px] text-muted-foreground">
         {{ t('entity.nodeCount', { count: summary.nodeIds.length }) }}
       </p>

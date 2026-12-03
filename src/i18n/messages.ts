@@ -314,6 +314,7 @@ const zh = {
   'theme.colors.nodeFill': '子主题填充',
   'theme.colors.nodeText': '子主题文字',
   'theme.colors.palette': '分支配色',
+  'theme.colors.paletteIndex': '分支配色 {index}',
   'theme.customBadge': '自定义',
 
   'outline.title': '大纲',
@@ -747,6 +748,7 @@ const en: Record<keyof typeof zh, string> = {
   'theme.colors.nodeFill': 'Subtopic fill',
   'theme.colors.nodeText': 'Subtopic text',
   'theme.colors.palette': 'Branch palette',
+  'theme.colors.paletteIndex': 'Branch color {index}',
   'theme.customBadge': 'Custom',
 
   'outline.title': 'Outline',
