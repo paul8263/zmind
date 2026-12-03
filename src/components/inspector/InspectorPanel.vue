@@ -22,8 +22,8 @@ const tabs = [
   { value: 'style', labelKey: 'inspector.style' },
   { value: 'notes', labelKey: 'inspector.notes' },
   { value: 'image', labelKey: 'inspector.image' },
-  { value: 'theme', labelKey: 'inspector.theme' },
   { value: 'markers', labelKey: 'inspector.markers' },
+  { value: 'theme', labelKey: 'inspector.theme' },
 ] as const
 
 const entityTitle = computed(() => {
