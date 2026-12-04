@@ -20,7 +20,7 @@ const { t } = useI18n()
 const selected = computed(() => docStore.selectedNode)
 const selectedMarkers = computed(() => selected.value?.markers ?? [])
 const selectedSymbol = ref<MarkerSymbol>('heart')
-const selectedColor = ref<MarkerColor>('blue')
+const selectedColor = ref<MarkerColor>('red')
 
 const TASK_TYPES: MarkerType[] = ['priority', 'progress']
 const SIMPLE_DECORATIVE_TYPES: MarkerType[] = ['solid', 'flag', 'star', 'portrait']

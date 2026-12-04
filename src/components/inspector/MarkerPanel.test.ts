@@ -106,14 +106,14 @@ describe('MarkerPanel', () => {
     expect(wrapper.findAll('[data-marker-symbol-color]')).toHaveLength(7)
     expect(
       wrapper.find('[data-marker-symbol="lightbulb"]').attributes('data-marker-color-preview'),
-    ).toBe('blue')
+    ).toBe('red')
     expect(
       wrapper.find('[data-marker-symbol-color="green"]').attributes('data-marker-symbol-preview'),
     ).toBe('heart')
 
     await wrapper.find('[data-marker-symbol="lightbulb"]').trigger('click')
     expect(store.selectedNode?.markers).toEqual([
-      { type: 'symbol', color: 'blue', value: 'lightbulb' },
+      { type: 'symbol', color: 'red', value: 'lightbulb' },
     ])
     expect(
       wrapper.find('[data-marker-symbol-color="green"]').attributes('data-marker-symbol-preview'),
