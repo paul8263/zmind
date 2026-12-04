@@ -74,3 +74,16 @@ test('moves a task between board columns by dragging', async ({ page }) => {
   await expect(page.locator('[data-task-column="doing"] [data-task-card]')).toHaveCount(1)
   await expect(page.locator('[data-task-column="todo"] [data-task-card]')).toHaveCount(0)
 })
+
+test('opens the task view from the marker panel', async ({ page }) => {
+  const node = page.locator('[data-node-id][data-depth="2"]').first()
+  await node.click()
+
+  await page.locator('[data-toggle-inspector]').click()
+  await page.locator('[data-inspector-tab="markers"]').click()
+
+  await expect(page.locator('[data-marker-task-attributes]')).toBeVisible()
+  await page.locator('[data-marker-open-tasks]').click()
+
+  await expect(page.locator('[data-task-view]')).toBeVisible()
+})

@@ -603,6 +603,11 @@ test('adds markers in front of the topic text from vertical sections', async ({ 
   const panel = page.locator('[data-marker-panel]')
   await expect(panel.locator('[data-marker-section]')).toHaveCount(7)
   await expect(panel.locator('[data-marker-section="star"] [data-marker-option]')).toHaveCount(7)
+  await expect(panel.locator('[data-marker-section="priority"] [data-marker-option]')).toHaveCount(
+    7,
+  )
+  await expect(panel.locator('[data-marker-task-attributes]')).toHaveCount(1)
+  await expect(panel.locator('[data-marker-decorative]')).toHaveCount(1)
   await expect(panel.locator('[role="tab"]')).toHaveCount(0)
 
   const node = page.locator('[data-node-id][data-depth="2"]').first()

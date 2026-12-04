@@ -263,6 +263,10 @@ const zh = {
   'markers.symbol.exclamation': '感叹号',
   'markers.selected': '已选标记',
   'markers.empty': '尚未添加标记',
+  'markers.taskAttributes': '任务属性',
+  'markers.taskAttributesHint': '优先级和进度会汇总到任务视图',
+  'markers.decorative': '装饰标记',
+  'markers.openTaskView': '在任务视图中查看',
   'markers.clear': '清除全部标记',
   'markers.remove': '移除标记',
 
@@ -766,6 +770,10 @@ const en: Record<keyof typeof zh, string> = {
   'markers.symbol.exclamation': 'Exclamation',
   'markers.selected': 'Selected markers',
   'markers.empty': 'No markers yet',
+  'markers.taskAttributes': 'Task attributes',
+  'markers.taskAttributesHint': 'Priority and progress feed the task view',
+  'markers.decorative': 'Decorative markers',
+  'markers.openTaskView': 'Open task view',
   'markers.clear': 'Clear all markers',
   'markers.remove': 'Remove marker',
 

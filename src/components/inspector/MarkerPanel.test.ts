@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { useDocumentStore } from '@/stores/document'
+import { useUiStore } from '@/stores/ui'
 
 import MarkerPanel from './MarkerPanel.vue'
 
@@ -56,6 +57,46 @@ describe('MarkerPanel', () => {
       'priority|purple|6',
       'priority|gray|7',
     ])
+  })
+
+  it('groups priority and progress into task attributes', () => {
+    const { wrapper } = mountPanel()
+
+    expect(wrapper.find('[data-marker-task-attributes]').exists()).toBe(true)
+    expect(
+      wrapper.find('[data-marker-task-attributes] [data-marker-section="priority"]').exists(),
+    ).toBe(true)
+    expect(
+      wrapper.find('[data-marker-task-attributes] [data-marker-section="progress"]').exists(),
+    ).toBe(true)
+
+    expect(wrapper.find('[data-marker-decorative] [data-marker-section="solid"]').exists()).toBe(
+      true,
+    )
+    expect(wrapper.find('[data-marker-decorative] [data-marker-section="symbol"]').exists()).toBe(
+      true,
+    )
+    expect(wrapper.find('[data-marker-decorative] [data-marker-section="priority"]').exists()).toBe(
+      false,
+    )
+  })
+
+  it('summarizes task markers and opens the task view', async () => {
+    const { store, wrapper } = mountPanel()
+    const uiStore = useUiStore()
+    uiStore.setLocale('zh')
+
+    await wrapper.find('[data-marker-option="priority|orange|2"]').trigger('click')
+    await wrapper.find('[data-marker-option="progress||50"]').trigger('click')
+
+    const summary = wrapper.find('[data-marker-task-summary]')
+    expect(summary.text()).toContain('P2')
+    expect(summary.text()).toContain('50%')
+    expect(summary.text()).toContain('进行中')
+
+    await wrapper.find('[data-marker-open-tasks]').trigger('click')
+    expect(uiStore.taskViewOpen).toBe(true)
+    expect(store.selectedNode?.markers).toHaveLength(2)
   })
 
   it('selects a symbol first and then its color', async () => {
