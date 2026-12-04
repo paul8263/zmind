@@ -24,7 +24,7 @@ test('creates and edits a topic on the canvas', async ({ page }) => {
   await editor.press('Enter')
 
   await expect(canvas).toHaveAttribute('data-total-nodes', '14')
-  await expect(canvas.getByText('E2E Topic')).toBeVisible()
+  await expect(canvas.locator('[data-node-content]').getByText('E2E Topic')).toBeVisible()
 })
 
 test('centers the title editor vertically in the topic', async ({ page }) => {
@@ -40,9 +40,7 @@ test('centers the title editor vertically in the topic', async ({ page }) => {
       const editorBox = await editor.boundingBox()
       if (!nodeBox || !editorBox) return Number.POSITIVE_INFINITY
 
-      return Math.abs(
-        nodeBox.y + nodeBox.height / 2 - (editorBox.y + editorBox.height / 2),
-      )
+      return Math.abs(nodeBox.y + nodeBox.height / 2 - (editorBox.y + editorBox.height / 2))
     })
     .toBeLessThan(1)
 })
@@ -61,7 +59,9 @@ test('edits a topic from the outline and syncs the canvas', async ({ page }) => 
 
   await expect(panel.locator('[data-outline-editor]')).toHaveCount(0)
   await expect(page.locator('[data-outline-node]').nth(1)).toContainText('Outline Topic')
-  await expect(page.locator('[data-mindmap-canvas]').getByText('Outline Topic')).toBeVisible()
+  await expect(
+    page.locator('[data-mindmap-canvas]').locator('[data-node-content]').getByText('Outline Topic'),
+  ).toBeVisible()
 })
 
 test('resizes the outline panel and remembers the width', async ({ page }) => {
@@ -80,10 +80,51 @@ test('resizes the outline panel and remembers the width', async ({ page }) => {
 
   const after = Number(await panel.getAttribute('data-outline-width'))
   expect(after).toBeGreaterThan(before)
-  expect(await page.evaluate(() => localStorage.getItem('zmind.ui.outlineWidth'))).toBe(String(after))
+  expect(await page.evaluate(() => localStorage.getItem('zmind.ui.outlineWidth'))).toBe(
+    String(after),
+  )
 
   await handle.dblclick()
   await expect(panel).toHaveAttribute('data-outline-width', '256')
+})
+
+test('shows topic and word stats in the sheet bar', async ({ page }) => {
+  const stats = page.locator('[data-sheet-bar] [data-canvas-stats]')
+  await expect(stats).toBeVisible()
+  await expect(stats.locator('[data-stats-topics]')).toContainText('13')
+  await expect(stats.locator('[data-stats-words]')).toContainText('字')
+
+  await page.locator('[data-node-id][data-depth="0"]').click()
+  await page.keyboard.press('Tab')
+  const editor = page.locator('[data-node-editor]')
+  await editor.fill('Stats topic')
+  await editor.press('Enter')
+
+  await expect(stats.locator('[data-stats-topics]')).toContainText('14')
+})
+
+test('navigates with the canvas breadcrumb', async ({ page }) => {
+  await page.locator('[data-node-id][data-depth="2"]').first().click()
+
+  const crumb = page.locator('[data-canvas-breadcrumb]')
+  await expect(crumb).toBeVisible()
+  await expect(crumb.locator('[data-breadcrumb-node]')).toHaveCount(3)
+
+  await crumb.locator('[data-breadcrumb-node]').first().click()
+  await expect(page.locator('[data-canvas-breadcrumb]')).toHaveCount(0)
+})
+
+test('navigates with the minimap and toggles it', async ({ page }) => {
+  const minimap = page.locator('[data-canvas-minimap]')
+  await expect(minimap).toBeVisible()
+
+  const transform = page.locator('[data-canvas-transform]')
+  const before = await transform.getAttribute('style')
+  await minimap.locator('canvas').click({ position: { x: 24, y: 24 } })
+  await expect.poll(async () => transform.getAttribute('style')).not.toBe(before)
+
+  await page.locator('[data-toggle-minimap]').click()
+  await expect(minimap).toHaveCount(0)
 })
 
 test('reorders outline entries by dragging and syncs the canvas', async ({ page }) => {
@@ -185,16 +226,33 @@ test('creates a sheet and keeps content isolated', async ({ page }) => {
   const editor = page.locator('[data-node-editor]')
   await editor.fill('Second sheet topic')
   await editor.press('Enter')
-  await expect(page.locator('[data-mindmap-canvas]').getByText('Second sheet topic')).toBeVisible()
+  await expect(
+    page
+      .locator('[data-mindmap-canvas]')
+      .locator('[data-node-content]')
+      .getByText('Second sheet topic'),
+  ).toBeVisible()
 
   await tabs.nth(0).click()
   await expect(tabs.nth(0)).toHaveAttribute('data-sheet-active', 'true')
   await expect(page.locator('[data-mindmap-canvas]')).toHaveAttribute('data-total-nodes', '13')
-  await expect(page.locator('[data-mindmap-canvas]').getByText('Zmind')).toBeVisible()
-  await expect(page.locator('[data-mindmap-canvas]').getByText('Second sheet topic')).toHaveCount(0)
+  await expect(
+    page.locator('[data-mindmap-canvas]').locator('[data-node-content]').getByText('Zmind'),
+  ).toBeVisible()
+  await expect(
+    page
+      .locator('[data-mindmap-canvas]')
+      .locator('[data-node-content]')
+      .getByText('Second sheet topic'),
+  ).toHaveCount(0)
 
   await tabs.nth(1).click()
-  await expect(page.locator('[data-mindmap-canvas]').getByText('Second sheet topic')).toBeVisible()
+  await expect(
+    page
+      .locator('[data-mindmap-canvas]')
+      .locator('[data-node-content]')
+      .getByText('Second sheet topic'),
+  ).toBeVisible()
 })
 
 test('renames, reorders and deletes sheets', async ({ page }) => {
@@ -650,21 +708,21 @@ test('loads the example into the current canvas only', async ({ page }) => {
   await page.locator('[data-empty-add]').click()
   await page.locator('[data-node-editor]').fill('Second sheet topic')
   await page.locator('[data-node-editor]').press('Enter')
-  await expect(canvas.getByText('Second sheet topic')).toBeVisible()
+  await expect(canvas.locator('[data-node-content]').getByText('Second sheet topic')).toBeVisible()
 
   await page.locator('[data-open-onboarding]').click()
   await page.locator('[data-onboarding-example]').click()
 
-  await expect(canvas.getByText('快速记录')).toBeVisible()
-  await expect(canvas.getByText('Second sheet topic')).toHaveCount(0)
+  await expect(canvas.locator('[data-node-content]').getByText('快速记录')).toBeVisible()
+  await expect(canvas.locator('[data-node-content]').getByText('Second sheet topic')).toHaveCount(0)
 
   await tabs.nth(0).click()
-  await expect(canvas.getByText('First sheet only')).toBeVisible()
-  await expect(canvas.getByText('快速记录')).toBeVisible()
+  await expect(canvas.locator('[data-node-content]').getByText('First sheet only')).toBeVisible()
+  await expect(canvas.locator('[data-node-content]').getByText('快速记录')).toBeVisible()
 
   await tabs.nth(1).click()
-  await expect(canvas.getByText('快速记录')).toBeVisible()
-  await expect(canvas.getByText('Second sheet topic')).toHaveCount(0)
+  await expect(canvas.locator('[data-node-content]').getByText('快速记录')).toBeVisible()
+  await expect(canvas.locator('[data-node-content]').getByText('Second sheet topic')).toHaveCount(0)
 })
 
 test('captures unexpected errors in the error overlay', async ({ page }) => {

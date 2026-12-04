@@ -9,6 +9,7 @@ import {
   GitBranch,
   Keyboard as KeyboardIcon,
   ListPlus,
+  Map as MapIcon,
   Maximize,
   Minimize,
   Minus,
@@ -64,6 +65,8 @@ import { useUiStore } from '@/stores/ui'
 import { useViewportStore } from '@/stores/viewport'
 
 import BoundaryLayer from './BoundaryLayer.vue'
+import CanvasBreadcrumb from './CanvasBreadcrumb.vue'
+import CanvasMinimap from './CanvasMinimap.vue'
 import ConnectionLayer from './ConnectionLayer.vue'
 import EmptyCanvasState from './EmptyCanvasState.vue'
 import GuideLayer from './GuideLayer.vue'
@@ -179,6 +182,18 @@ const visibleViewport = computed(() => {
     y: -viewportStore.y / scale - margin,
     width: width / scale + margin * 2,
     height: height / scale + margin * 2,
+  }
+})
+const minimapViewport = computed(() => {
+  const { width, height } = canvasSize.value
+  if (!width || !height) return null
+
+  const scale = viewportStore.scale
+  return {
+    x: -viewportStore.x / scale,
+    y: -viewportStore.y / scale,
+    width: width / scale,
+    height: height / scale,
   }
 })
 const activeLayout = computed(() => dropPreview.value?.layout ?? layout.value)
@@ -453,11 +468,7 @@ const contextMenuItems = computed<ContextMenuItem[]>(() => {
       disabled: selectedIds.length === 0,
       action: () => {
         if (selectedIds.length > 0) {
-          const groups = groupSummarySelection(
-            layout.value,
-            selectedIds,
-            docStore.doc.structure,
-          )
+          const groups = groupSummarySelection(layout.value, selectedIds, docStore.doc.structure)
           if (groups.length > 0) {
             docStore.addSummaryGroups(groups)
             uiStore.inspectorOpen = true
@@ -736,6 +747,33 @@ function fitToView() {
   fitBounds(layout.value.bounds)
 }
 
+function centerOnNode(node: LayoutNode) {
+  const { width, height } = containerSize()
+  if (!width || !height) return
+
+  const scale = viewportStore.scale
+  viewportStore.set(
+    width / 2 - (node.x + node.width / 2) * scale,
+    height / 2 - (node.y + node.height / 2) * scale,
+    scale,
+  )
+}
+
+function onBreadcrumbSelect(id: string) {
+  docStore.select(id)
+  const node = layout.value.byId.get(id)
+  if (node) centerOnNode(node)
+  containerRef.value?.focus({ preventScroll: true })
+}
+
+function onMinimapNavigate(x: number, y: number) {
+  const { width, height } = containerSize()
+  if (!width || !height) return
+
+  const scale = viewportStore.scale
+  viewportStore.set(width / 2 - x * scale, height / 2 - y * scale, scale)
+}
+
 function unionRect(nodes: LayoutNode[]): Rect | null {
   if (nodes.length === 0) return null
 
@@ -748,9 +786,7 @@ function unionRect(nodes: LayoutNode[]): Rect | null {
 
 function fitSelectionToView() {
   if (docStore.selectionKind === 'boundary') {
-    const boundary = layout.value.boundaries.find(
-      (item) => item.id === docStore.selectedEntityId,
-    )
+    const boundary = layout.value.boundaries.find((item) => item.id === docStore.selectedEntityId)
     if (boundary) {
       fitBounds({
         x: boundary.x,
@@ -930,7 +966,14 @@ function dismissTransientOverlay(): boolean {
 function onBackgroundPointerDown(event: PointerEvent) {
   closeContextMenu()
   if (event.button !== 0 && event.button !== 1) return
-  if (docStore.editingNodeId || editingRelationshipId.value || drag.value || relationshipDrag.value || shortcutsOpen.value) return
+  if (
+    docStore.editingNodeId ||
+    editingRelationshipId.value ||
+    drag.value ||
+    relationshipDrag.value ||
+    shortcutsOpen.value
+  )
+    return
   if (isEditableTarget(event.target)) return
   if (event.button === 0 && dismissTransientOverlay()) return
 
@@ -988,9 +1031,7 @@ function updateMarquee(event: PointerEvent) {
     )
     .map((node) => node.id)
 
-  const ids = state.additive
-    ? Array.from(new Set([...state.baseIds, ...hits]))
-    : hits
+  const ids = state.additive ? Array.from(new Set([...state.baseIds, ...hits])) : hits
 
   if (ids.length > 0) docStore.selectMany(ids, ids[0])
   else if (!state.additive) docStore.clearSelection()
@@ -1001,8 +1042,7 @@ function finishMarquee(): boolean {
   const element = containerRef.value
   if (!state) return false
 
-  const moved =
-    Math.hypot(state.currentX - state.startX, state.currentY - state.startY) >= 4
+  const moved = Math.hypot(state.currentX - state.startX, state.currentY - state.startY) >= 4
   if (!moved && !state.additive) docStore.clearSelection()
 
   marquee.value = null
@@ -1087,11 +1127,7 @@ function finishDrag() {
 
   if (state.active && state.target) {
     if (state.copy) {
-      clipboard.copyManyToTarget(
-        state.nodeIds,
-        state.target.nodeId,
-        state.target.mode,
-      )
+      clipboard.copyManyToTarget(state.nodeIds, state.target.nodeId, state.target.mode)
     } else {
       docStore.moveManyToTarget(state.nodeIds, state.target.nodeId, state.target.mode)
       docStore.selectMany(state.nodeIds, state.nodeId)
@@ -1149,9 +1185,7 @@ function updateRelationshipDrag(event: PointerEvent) {
   const state = relationshipDrag.value
   if (!state) return
 
-  const relationship = docStore.doc.relationships.find(
-    (item) => item.id === state.relationshipId,
-  )
+  const relationship = docStore.doc.relationships.find((item) => item.id === state.relationshipId)
   if (!relationship) return
 
   const world = toWorld(event.clientX, event.clientY)
@@ -1177,8 +1211,7 @@ function updateRelationshipDrag(event: PointerEvent) {
   const relationshipLayout = layout.value.relationships.find(
     (item) => item.id === state.relationshipId,
   )
-  const anchor =
-    endpoint === 'from' ? relationshipLayout?.anchorFrom : relationshipLayout?.anchorTo
+  const anchor = endpoint === 'from' ? relationshipLayout?.anchorFrom : relationshipLayout?.anchorTo
   if (!anchor) return
 
   if (relationshipLayout?.lineType === 'orthogonal') {
@@ -1195,11 +1228,9 @@ function updateRelationshipDrag(event: PointerEvent) {
           from: { dx: 0, dy: world.y - from.y },
           to: { dx: 0, dy: world.y - to.y },
         }
-    const changed = docStore.setRelationshipControls(
-      state.relationshipId,
-      controls,
-      { mergeKey: state.mergeKey },
-    )
+    const changed = docStore.setRelationshipControls(state.relationshipId, controls, {
+      mergeKey: state.mergeKey,
+    })
     if (changed) state.changed = true
     return
   }
@@ -1753,6 +1784,7 @@ onBeforeUnmount(() => {
       class="absolute top-0 left-0 origin-top-left"
       :class="{ 'will-change-transform': interacting }"
       :style="transformStyle"
+      data-canvas-transform
     >
       <BoundaryLayer
         :boundaries="renderLayout.boundaries"
@@ -1862,6 +1894,8 @@ onBeforeUnmount(() => {
 
     <EmptyCanvasState v-if="isEmpty" />
 
+    <CanvasBreadcrumb @select="onBreadcrumbSelect" />
+
     <div
       v-if="marqueeStyle"
       class="pointer-events-none absolute z-30 border border-sky-500 bg-sky-400/10"
@@ -1910,8 +1944,19 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
+    <CanvasMinimap
+      v-if="uiStore.minimapOpen && minimapViewport"
+      :layout="activeLayout"
+      :viewport="minimapViewport"
+      :selected-ids="docStore.selectedNodeIds"
+      :background="theme.canvasBg"
+      :label="t('canvas.minimap')"
+      class="absolute right-4 bottom-16"
+      @navigate="onMinimapNavigate"
+    />
+
     <div
-      class="absolute right-4 bottom-4 flex items-center gap-1 rounded-lg border border-border bg-card/90 p-1 text-card-foreground shadow-sm select-none backdrop-blur"
+      class="absolute right-4 bottom-4 flex items-center gap-1 rounded-lg border border-border bg-card/90 p-1 text-card-foreground shadow-sm backdrop-blur select-none"
       @pointerdown.stop="closeContextMenu"
     >
       <Button variant="ghost" size="icon-sm" :aria-label="t('canvas.zoomOut')" @click="zoomOut">
@@ -1944,6 +1989,17 @@ onBeforeUnmount(() => {
       <Button
         variant="ghost"
         size="icon-sm"
+        :class="{ 'bg-accent text-accent-foreground': uiStore.minimapOpen }"
+        :aria-label="t('canvas.minimap')"
+        :title="t('canvas.minimap')"
+        data-toggle-minimap
+        @click="uiStore.toggleMinimap()"
+      >
+        <MapIcon />
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon-sm"
         :aria-label="t('canvas.shortcuts')"
         :title="t('canvas.shortcutsTitle')"
         @click="shortcutsOpen = true"
@@ -1953,7 +2009,7 @@ onBeforeUnmount(() => {
     </div>
 
     <div
-      class="pointer-events-none absolute bottom-4 left-4 rounded-md bg-card/80 px-2.5 py-1.5 text-[11px] text-muted-foreground shadow-sm select-none backdrop-blur"
+      class="pointer-events-none absolute bottom-4 left-4 rounded-md bg-card/80 px-2.5 py-1.5 text-[11px] text-muted-foreground shadow-sm backdrop-blur select-none"
     >
       {{ t('canvas.hint') }}
     </div>

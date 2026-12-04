@@ -27,7 +27,7 @@ test('copies a subtree and pastes it into another sheet', async ({ page }) => {
   await page.keyboard.press('Control+v')
 
   await expect(view).toHaveAttribute('data-total-nodes', '5')
-  await expect(view.getByText('快速记录')).toBeVisible()
+  await expect(view.locator('[data-node-content]').getByText('快速记录')).toBeVisible()
 })
 
 test('cuts a subtree, undoes it, and creates a duplicate', async ({ page }) => {
@@ -46,7 +46,9 @@ test('cuts a subtree, undoes it, and creates a duplicate', async ({ page }) => {
   await page.keyboard.press('Control+d')
 
   await expect(view).toHaveAttribute('data-total-nodes', '17')
-  await expect(page.locator('[data-node-id][data-depth="1"]').filter({ hasText: '自动布局' })).toHaveCount(2)
+  await expect(
+    page.locator('[data-node-id][data-depth="1"]').filter({ hasText: '自动布局' }),
+  ).toHaveCount(2)
 })
 
 test('searches a collapsed branch and expands it on jump', async ({ page }) => {
@@ -91,12 +93,12 @@ test('searches notes and replaces titles', async ({ page }) => {
   await page.locator('[data-search-replacement]').fill('Quick capture')
   await page.locator('[data-search-replace-all]').click()
 
-  await expect(view.getByText('Quick capture')).toBeVisible()
-  await expect(view.getByText('快速记录')).toHaveCount(0)
+  await expect(view.locator('[data-node-content]').getByText('Quick capture')).toBeVisible()
+  await expect(view.locator('[data-node-content]').getByText('快速记录')).toHaveCount(0)
 
   await page.locator('[data-search-close]').click()
   await page.keyboard.press('Control+z')
-  await expect(view.getByText('快速记录')).toBeVisible()
+  await expect(view.locator('[data-node-content]').getByText('快速记录')).toBeVisible()
 })
 
 test('edits notes, previews markdown and links to another topic', async ({ page }) => {

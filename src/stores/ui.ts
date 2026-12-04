@@ -14,6 +14,7 @@ const KEYS = {
   locale: 'zmind.ui.locale',
   outline: 'zmind.ui.outline',
   outlineWidth: 'zmind.ui.outlineWidth',
+  minimap: 'zmind.ui.minimap',
   inspector: 'zmind.ui.inspector',
   onboarded: 'zmind.ui.onboarded',
 }
@@ -84,6 +85,7 @@ export const useUiStore = defineStore('ui', {
     locale: initialLocale(),
     outlineOpen: read(KEYS.outline, '0') === '1',
     outlineWidth: initialOutlineWidth(),
+    minimapOpen: read(KEYS.minimap, '1') !== '0',
     inspectorOpen: read(KEYS.inspector, '1') !== '0',
     inspectorTab: 'style' as InspectorTab,
     onboardingOpen: read(KEYS.onboarded, '0') !== '1',
@@ -112,6 +114,10 @@ export const useUiStore = defineStore('ui', {
     setOutlineWidth(width: number) {
       this.outlineWidth = clampOutlineWidth(width)
       write(KEYS.outlineWidth, String(this.outlineWidth))
+    },
+    toggleMinimap() {
+      this.minimapOpen = !this.minimapOpen
+      write(KEYS.minimap, this.minimapOpen ? '1' : '0')
     },
     toggleInspector() {
       if (this.inspectorOpen && inspectorTabGuard) {

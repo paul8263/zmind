@@ -5,6 +5,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, type Component } f
 import { useI18n } from '@/i18n'
 import { useDocumentStore } from '@/stores/document'
 
+import CanvasStats from './CanvasStats.vue'
+
 interface ContextMenuState {
   sheetId: string
   x: number
@@ -375,12 +377,12 @@ onBeforeUnmount(() => {
   <div
     class="flex h-9 shrink-0 items-center gap-1 border-t border-border bg-card px-2 text-card-foreground"
     data-sheet-bar
-    role="tablist"
-    :aria-label="t('sheet.bar')"
   >
     <div
       ref="scrollRef"
       class="relative flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overflow-y-hidden"
+      role="tablist"
+      :aria-label="t('sheet.bar')"
       @wheel="onWheel"
     >
       <div v-for="sheet in docStore.sheets" :key="sheet.id" class="shrink-0">
@@ -433,6 +435,8 @@ onBeforeUnmount(() => {
         data-sheet-drop
       />
     </div>
+
+    <CanvasStats />
 
     <div
       v-if="contextMenu"
