@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { AlignCenter, AlignLeft, AlignRight, Bold, Italic } from '@lucide/vue'
 import { computed } from 'vue'
 
 import { useLayout } from '@/composables/useLayout'
@@ -71,13 +72,22 @@ function onNumber(
   patchStyle({ [key]: Math.min(max, Math.max(min, Math.round(raw))) } as Partial<NodeStyle>)
 }
 
-function onFontWeight(event: Event) {
-  patchStyle({ fontWeight: (event.target as HTMLSelectElement).value as 'normal' | 'bold' })
+function toggleBold() {
+  patchStyle({ fontWeight: resolved.value.fontWeight >= 600 ? 'normal' : 'bold' })
 }
 
-function onFontStyle(event: Event) {
-  patchStyle({ fontStyle: (event.target as HTMLSelectElement).value as 'normal' | 'italic' })
+function toggleItalic() {
+  patchStyle({ fontStyle: resolved.value.fontStyle === 'italic' ? 'normal' : 'italic' })
 }
+
+const alignOptions = [
+  { value: 'left', icon: AlignLeft, labelKey: 'style.left' },
+  { value: 'center', icon: AlignCenter, labelKey: 'style.center' },
+  { value: 'right', icon: AlignRight, labelKey: 'style.right' },
+] as const
+
+const activeButtonClass = 'bg-sky-100 text-sky-700 dark:bg-sky-500/25 dark:text-sky-100'
+const idleButtonClass = 'text-muted-foreground hover:bg-accent hover:text-foreground'
 
 function onLineStyle(event: Event) {
   const value = (event.target as HTMLSelectElement).value
@@ -198,9 +208,9 @@ function resetStyle() {
         <h3 class="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
           {{ t('style.text') }}
         </h3>
-        <div class="grid grid-cols-2 gap-2">
-          <label class="space-y-1">
-            <span class="block text-xs text-muted-foreground">{{ t('style.fontSize') }}</span>
+        <div class="flex items-end gap-2">
+          <label class="w-16 shrink-0 space-y-1">
+            <span class="block text-[10px] text-muted-foreground">{{ t('style.fontSize') }}</span>
             <input
               type="number"
               min="8"
@@ -212,46 +222,57 @@ function resetStyle() {
               @change="onNumber('fontSize', $event, 8, 96)"
             />
           </label>
-          <label class="space-y-1">
-            <span class="block text-xs text-muted-foreground">{{ t('style.fontWeight') }}</span>
-            <select
-              class="h-7 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground outline-none focus:ring-2 focus:ring-sky-200 dark:focus:ring-sky-800"
-              :value="selected.style?.fontWeight ?? 'normal'"
-              @change="onFontWeight"
+
+          <div
+            class="flex h-7 items-center gap-0.5 rounded-md border border-border p-0.5"
+            role="group"
+            :aria-label="t('style.text')"
+          >
+            <button
+              type="button"
+              class="flex size-6 items-center justify-center rounded transition-colors"
+              :class="resolved.fontWeight >= 600 ? activeButtonClass : idleButtonClass"
+              :title="t('style.bold')"
+              :aria-label="t('style.bold')"
+              :aria-pressed="resolved.fontWeight >= 600"
+              data-style-bold
+              @click="toggleBold"
             >
-              <option value="normal">{{ t('style.normal') }}</option>
-              <option value="bold">{{ t('style.bold') }}</option>
-            </select>
-          </label>
-          <label class="space-y-1">
-            <span class="block text-xs text-muted-foreground">{{ t('style.fontStyle') }}</span>
-            <select
-              class="h-7 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground outline-none focus:ring-2 focus:ring-sky-200 dark:focus:ring-sky-800"
-              :value="selected.style?.fontStyle ?? 'normal'"
-              @change="onFontStyle"
+              <Bold class="size-3.5" />
+            </button>
+            <button
+              type="button"
+              class="flex size-6 items-center justify-center rounded transition-colors"
+              :class="resolved.fontStyle === 'italic' ? activeButtonClass : idleButtonClass"
+              :title="t('style.italic')"
+              :aria-label="t('style.italic')"
+              :aria-pressed="resolved.fontStyle === 'italic'"
+              data-style-italic
+              @click="toggleItalic"
             >
-              <option value="normal">{{ t('style.normal') }}</option>
-              <option value="italic">{{ t('style.italic') }}</option>
-            </select>
-          </label>
-          <div class="space-y-1">
-            <span class="block text-xs text-muted-foreground">{{ t('style.textAlign') }}</span>
-            <div class="flex h-7 overflow-hidden rounded-md border border-border">
-              <button
-                v-for="align in ['left', 'center', 'right'] as const"
-                :key="align"
-                type="button"
-                class="flex-1 text-[10px] transition-colors"
-                :class="
-                  resolved.textAlign === align
-                    ? 'bg-sky-100 text-sky-700 dark:bg-sky-500/25 dark:text-sky-100'
-                    : 'text-muted-foreground hover:bg-accent'
-                "
-                @click="patchStyle({ textAlign: align })"
-              >
-                {{ t(`style.${align}`) }}
-              </button>
-            </div>
+              <Italic class="size-3.5" />
+            </button>
+          </div>
+
+          <div
+            class="flex h-7 flex-1 items-center gap-0.5 rounded-md border border-border p-0.5"
+            role="group"
+            :aria-label="t('style.textAlign')"
+          >
+            <button
+              v-for="option in alignOptions"
+              :key="option.value"
+              type="button"
+              class="flex h-6 flex-1 items-center justify-center rounded transition-colors"
+              :class="resolved.textAlign === option.value ? activeButtonClass : idleButtonClass"
+              :title="t(option.labelKey)"
+              :aria-label="t(option.labelKey)"
+              :aria-pressed="resolved.textAlign === option.value"
+              :data-style-align="option.value"
+              @click="patchStyle({ textAlign: option.value })"
+            >
+              <component :is="option.icon" class="size-3.5" />
+            </button>
           </div>
         </div>
       </section>

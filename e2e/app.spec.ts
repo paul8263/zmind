@@ -509,6 +509,38 @@ test('keeps the selection on the first canvas click after using a select', async
   await expect(page.locator('[data-color-row="fill"]')).toHaveCount(0)
 })
 
+test('toggles bold, italic and alignment from icon buttons', async ({ page }) => {
+  await page.locator('[data-toggle-inspector]').click()
+  const node = page.locator('[data-node-id][data-depth="2"]').first()
+  await node.click()
+
+  const style = () =>
+    node.evaluate((element) => {
+      const computed = getComputedStyle(element)
+      return {
+        weight: computed.fontWeight,
+        style: computed.fontStyle,
+        align: computed.textAlign,
+      }
+    })
+
+  await page.locator('[data-style-bold]').click()
+  await expect.poll(async () => (await style()).weight).toBe('700')
+  await expect(page.locator('[data-style-bold]')).toHaveAttribute('aria-pressed', 'true')
+
+  await page.locator('[data-style-italic]').click()
+  await expect.poll(async () => (await style()).style).toBe('italic')
+  await expect(page.locator('[data-style-italic]')).toHaveAttribute('aria-pressed', 'true')
+
+  await page.locator('[data-style-align="left"]').click()
+  await expect.poll(async () => (await style()).align).toBe('left')
+
+  await page.locator('[data-style-bold]').click()
+  await page.locator('[data-style-italic]').click()
+  await expect.poll(async () => (await style()).weight).toBe('400')
+  await expect.poll(async () => (await style()).style).toBe('normal')
+})
+
 test('adds a child from the node context menu', async ({ page }) => {
   const canvas = page.locator('[data-mindmap-canvas]')
   await expect(canvas).toHaveAttribute('data-total-nodes', '13')
