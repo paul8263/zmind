@@ -56,7 +56,12 @@ import type {
   TopicNode,
 } from '@/domain/model/types'
 import { nodeHyperlink } from '@/domain/links'
-import { toggleMarkerInList } from '@/domain/markers/catalog'
+import {
+  PRIORITY_VALUES,
+  PROGRESS_VALUES,
+  sortMarkers,
+  toggleMarkerInList,
+} from '@/domain/markers/catalog'
 import { translate } from '@/i18n'
 
 import { useUiStore } from './ui'
@@ -895,6 +900,51 @@ export const useDocumentStore = defineStore('document', {
           const node = findNode(draft.root, nodeId)
           if (node?.markers?.length) delete node.markers
         }
+      })
+    },
+    setNodeProgress(sheetId: string, nodeId: string, value: string | null): boolean {
+      const sheet = this.findSheet(sheetId)
+      if (!sheet || !findNode(sheet.root, nodeId)) return false
+      if (value !== null && !PROGRESS_VALUES.includes(value as (typeof PROGRESS_VALUES)[number])) {
+        return false
+      }
+
+      if (this.activeSheetId !== sheetId) this.switchSheet(sheetId)
+
+      return this.mutate((draft) => {
+        const node = findNode(draft.root, nodeId)
+        if (!node) return
+
+        const markers = (node.markers ?? []).filter((marker) => marker.type !== 'progress')
+        if (value !== null) markers.push({ type: 'progress', value })
+
+        const next = sortMarkers(markers)
+        if (next.length > 0) node.markers = next
+        else delete node.markers
+      })
+    },
+    setNodePriority(sheetId: string, nodeId: string, value: string | null): boolean {
+      const sheet = this.findSheet(sheetId)
+      if (!sheet || !findNode(sheet.root, nodeId)) return false
+      if (value !== null && !PRIORITY_VALUES.includes(value as (typeof PRIORITY_VALUES)[number])) {
+        return false
+      }
+
+      if (this.activeSheetId !== sheetId) this.switchSheet(sheetId)
+
+      return this.mutate((draft) => {
+        const node = findNode(draft.root, nodeId)
+        if (!node) return
+
+        const existing = (node.markers ?? []).find((marker) => marker.type === 'priority')
+        const markers = (node.markers ?? []).filter((marker) => marker.type !== 'priority')
+        if (value !== null) {
+          markers.push({ type: 'priority', color: existing?.color ?? 'red', value })
+        }
+
+        const next = sortMarkers(markers)
+        if (next.length > 0) node.markers = next
+        else delete node.markers
       })
     },
     addRelationship(fromId: string, toId: string, label?: string): string | null {

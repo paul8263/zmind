@@ -10,6 +10,7 @@ import {
   Languages,
   List,
   ListOrdered,
+  ListTodo,
   Moon,
   Redo2,
   Save,
@@ -30,6 +31,7 @@ import OutlinePanel from '@/components/outline/OutlinePanel.vue'
 import SheetBar from '@/components/sheets/SheetBar.vue'
 import AppErrorOverlay from '@/components/system/AppErrorOverlay.vue'
 import ImagePreviewDialog from '@/components/system/ImagePreviewDialog.vue'
+import TaskView from '@/components/tasks/TaskView.vue'
 import { Button } from '@/components/ui/button'
 import { useNodeClipboard } from '@/composables/useNodeClipboard'
 import { useImageDrop } from '@/composables/useImageDrop'
@@ -252,6 +254,11 @@ function onWindowKeyDown(event: KeyboardEvent) {
     return
   }
 
+  if (event.key === 'Escape' && uiStore.taskViewOpen) {
+    uiStore.closeTaskView()
+    return
+  }
+
   if (event.key === 'Escape' && searchStore.open) {
     event.preventDefault()
     searchStore.close()
@@ -292,6 +299,7 @@ function onWindowKeyDown(event: KeyboardEvent) {
   }
 
   if (isTextEditingTarget(event.target) || docStore.editingNodeId) return
+  if (uiStore.taskViewOpen) return
 
   if (key === 'c') {
     event.preventDefault()
@@ -628,6 +636,17 @@ onBeforeUnmount(() => {
           <Button
             variant="ghost"
             size="icon-sm"
+            :class="{ 'bg-accent text-accent-foreground': uiStore.taskViewOpen }"
+            :title="t('app.tasks')"
+            :aria-label="t('app.tasks')"
+            data-toggle-tasks
+            @click="uiStore.toggleTaskView()"
+          >
+            <ListTodo />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
             :class="{ 'bg-accent text-accent-foreground': uiStore.inspectorOpen }"
             :title="t('app.inspector')"
             :aria-label="t('app.inspector')"
@@ -674,13 +693,19 @@ onBeforeUnmount(() => {
     </header>
 
     <main class="flex min-h-0 flex-1">
-      <OutlinePanel v-if="uiStore.outlineOpen" />
+      <OutlinePanel v-if="uiStore.outlineOpen && !uiStore.taskViewOpen" />
 
       <div class="relative min-w-0 flex-1">
-        <MindMapCanvas />
+        <div
+          class="absolute inset-0"
+          :class="{ 'pointer-events-none invisible': uiStore.taskViewOpen }"
+        >
+          <MindMapCanvas />
+        </div>
+        <TaskView v-if="uiStore.taskViewOpen" class="absolute inset-0 z-30" />
       </div>
 
-      <InspectorPanel v-if="uiStore.inspectorOpen" />
+      <InspectorPanel v-if="uiStore.inspectorOpen && !uiStore.taskViewOpen" />
     </main>
 
     <SheetBar />

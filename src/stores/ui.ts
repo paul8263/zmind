@@ -1,9 +1,12 @@
 import { defineStore } from 'pinia'
 
 import type { ImageRef } from '@/domain/model/types'
+import type { TaskGroupBy } from '@/domain/tasks/types'
 import type { Locale } from '@/i18n/messages'
 
 export type InspectorTab = 'style' | 'content' | 'theme' | 'markers'
+
+export type TaskViewMode = 'list' | 'board'
 
 export const OUTLINE_WIDTH_MIN = 200
 export const OUTLINE_WIDTH_MAX = 560
@@ -17,6 +20,8 @@ const KEYS = {
   minimap: 'zmind.ui.minimap',
   inspector: 'zmind.ui.inspector',
   onboarded: 'zmind.ui.onboarded',
+  taskViewMode: 'zmind.ui.taskViewMode',
+  taskGroupBy: 'zmind.ui.taskGroupBy',
 }
 
 let inspectorTabGuard: ((apply: () => void) => void) | null = null
@@ -79,6 +84,25 @@ function initialOutlineWidth(): number {
   return Number.isNaN(stored) ? OUTLINE_WIDTH_DEFAULT : clampOutlineWidth(stored)
 }
 
+function initialTaskViewMode(): TaskViewMode {
+  return read(KEYS.taskViewMode, 'list') === 'board' ? 'board' : 'list'
+}
+
+function initialTaskGroupBy(): TaskGroupBy {
+  const stored = read(KEYS.taskGroupBy, 'canvas')
+  if (
+    stored === 'canvas' ||
+    stored === 'branch' ||
+    stored === 'priority' ||
+    stored === 'status' ||
+    stored === 'none'
+  ) {
+    return stored
+  }
+
+  return 'canvas'
+}
+
 export const useUiStore = defineStore('ui', {
   state: () => ({
     darkMode: read(KEYS.dark, '0') === '1',
@@ -88,6 +112,9 @@ export const useUiStore = defineStore('ui', {
     minimapOpen: read(KEYS.minimap, '1') !== '0',
     inspectorOpen: read(KEYS.inspector, '1') !== '0',
     inspectorTab: 'style' as InspectorTab,
+    taskViewOpen: false,
+    taskViewMode: initialTaskViewMode(),
+    taskGroupBy: initialTaskGroupBy(),
     onboardingOpen: read(KEYS.onboarded, '0') !== '1',
     aboutOpen: false,
     imagePreview: null as ImageRef | null,
@@ -150,6 +177,23 @@ export const useUiStore = defineStore('ui', {
     openNotes() {
       this.inspectorOpen = true
       this.setInspectorTab('content')
+    },
+    toggleTaskView() {
+      this.taskViewOpen = !this.taskViewOpen
+    },
+    openTaskView() {
+      this.taskViewOpen = true
+    },
+    closeTaskView() {
+      this.taskViewOpen = false
+    },
+    setTaskViewMode(mode: TaskViewMode) {
+      this.taskViewMode = mode
+      write(KEYS.taskViewMode, mode)
+    },
+    setTaskGroupBy(groupBy: TaskGroupBy) {
+      this.taskGroupBy = groupBy
+      write(KEYS.taskGroupBy, groupBy)
     },
     openOnboarding() {
       this.onboardingOpen = true

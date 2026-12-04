@@ -493,4 +493,56 @@ describe('relationship path editing', () => {
       store.doc.relationships.find((item) => item.id === relationshipId)?.anchors,
     ).toBeUndefined()
   })
+
+  it('sets progress on a node in a non-active sheet and switches to it', () => {
+    const store = useDocumentStore()
+    const first = createBlankSheet('画布 1', '根主题 1')
+    const second = createBlankSheet('画布 2', '根主题 2')
+    const node = createTopic('任务')
+    second.root.children.push(node)
+
+    const workbook = createWorkbookFromSheet(first, '工作簿')
+    workbook.sheets.push(second)
+    store.loadWorkbook(workbook)
+
+    expect(store.activeSheetId).toBe(first.id)
+    expect(store.setNodeProgress(second.id, node.id, '50')).toBe(true)
+
+    expect(store.activeSheetId).toBe(second.id)
+    expect(findNode(store.doc.root, node.id)?.markers).toEqual([
+      { type: 'progress', value: '50' },
+    ])
+
+    store.undo()
+    expect(findNode(store.doc.root, node.id)?.markers).toBeUndefined()
+  })
+
+  it('keeps the priority color when changing priority', () => {
+    const store = useDocumentStore()
+    const sheet = createBlankSheet()
+    const node = createTopic('任务')
+    sheet.root.children.push(node)
+    store.loadWorkbook(createWorkbookFromSheet(sheet))
+
+    expect(store.setNodePriority(sheet.id, node.id, '2')).toBe(true)
+    const priority = findNode(store.doc.root, node.id)?.markers?.find(
+      (marker) => marker.type === 'priority',
+    )
+    expect(priority).toEqual({ type: 'priority', color: 'red', value: '2' })
+
+    expect(store.setNodePriority(sheet.id, node.id, null)).toBe(true)
+    expect(findNode(store.doc.root, node.id)?.markers).toBeUndefined()
+  })
+
+  it('rejects invalid progress and priority values', () => {
+    const store = useDocumentStore()
+    const sheet = createBlankSheet()
+    const node = createTopic('任务')
+    sheet.root.children.push(node)
+    store.loadWorkbook(createWorkbookFromSheet(sheet))
+
+    expect(store.setNodeProgress(sheet.id, node.id, '99')).toBe(false)
+    expect(store.setNodePriority(sheet.id, node.id, '10')).toBe(false)
+    expect(findNode(store.doc.root, node.id)?.markers).toBeUndefined()
+  })
 })
