@@ -82,6 +82,7 @@ describe('task extraction', () => {
     const taskB1 = tasks.find((task) => task.title === '任务 B1')
     expect(taskB1).toMatchObject({
       priority: 2,
+      priorityColor: 'orange',
       progress: null,
       status: 'todo',
       branchTitle: '分支 B',

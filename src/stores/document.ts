@@ -59,6 +59,7 @@ import { nodeHyperlink } from '@/domain/links'
 import {
   PRIORITY_VALUES,
   PROGRESS_VALUES,
+  priorityColor,
   sortMarkers,
   toggleMarkerInList,
 } from '@/domain/markers/catalog'
@@ -936,10 +937,9 @@ export const useDocumentStore = defineStore('document', {
         const node = findNode(draft.root, nodeId)
         if (!node) return
 
-        const existing = (node.markers ?? []).find((marker) => marker.type === 'priority')
         const markers = (node.markers ?? []).filter((marker) => marker.type !== 'priority')
         if (value !== null) {
-          markers.push({ type: 'priority', color: existing?.color ?? 'red', value })
+          markers.push({ type: 'priority', color: priorityColor(value), value })
         }
 
         const next = sortMarkers(markers)

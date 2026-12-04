@@ -21,9 +21,21 @@ export const MARKER_COLOR_HEX: Record<MarkerColor, string> = {
   orange: '#F97316',
   yellow: '#EAB308',
   green: '#22C55E',
+  cyan: '#06B6D4',
   blue: '#3B82F6',
   purple: '#8B5CF6',
   gray: '#64748B',
+}
+
+const MARKER_COLOR_ORDER: Record<MarkerColor, number> = {
+  red: 0,
+  orange: 1,
+  yellow: 2,
+  green: 3,
+  cyan: 4,
+  blue: 5,
+  purple: 6,
+  gray: 7,
 }
 
 export const MARKER_TYPES: MarkerType[] = [
@@ -46,7 +58,22 @@ export const MARKER_TYPE_ORDER: Record<MarkerType, number> = {
   symbol: 6,
 }
 
-export const PRIORITY_VALUES = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const
+export const PRIORITY_VALUES = ['1', '2', '3', '4', '5', '6', '7'] as const
+
+export const PRIORITY_COLORS: MarkerColor[] = [
+  'red',
+  'orange',
+  'yellow',
+  'green',
+  'cyan',
+  'blue',
+  'purple',
+]
+
+export function priorityColor(value: string | undefined): MarkerColor {
+  const index = PRIORITY_VALUES.indexOf((value ?? '1') as (typeof PRIORITY_VALUES)[number])
+  return PRIORITY_COLORS[index] ?? 'gray'
+}
 
 export const PROGRESS_VALUES = ['0', '17', '33', '50', '67', '83', '100'] as const
 
@@ -104,16 +131,21 @@ export interface MarkerVisual {
   glyphs: GlyphPrimitive[]
 }
 
-export function markerKey(marker: Marker): string {
-  return `${marker.type}|${marker.color ?? ''}|${marker.value ?? ''}`
-}
-
 export function normalizeMarker(marker: Marker): Marker {
   if (marker.type === 'progress') return { type: marker.type, value: marker.value }
-  if (marker.type === 'priority' || marker.type === 'symbol') {
+  if (marker.type === 'priority') {
+    const value = marker.value ?? '1'
+    return { type: marker.type, color: priorityColor(value), value }
+  }
+  if (marker.type === 'symbol') {
     return { type: marker.type, color: marker.color, value: marker.value }
   }
   return { type: marker.type, color: marker.color }
+}
+
+export function markerKey(marker: Marker): string {
+  const normalized = normalizeMarker(marker)
+  return `${normalized.type}|${normalized.color ?? ''}|${normalized.value ?? ''}`
 }
 
 function markerValueIndex(marker: Marker): number {
@@ -135,8 +167,8 @@ export function sortMarkers(markers: Marker[]): Marker[] {
     if (typeDiff !== 0) return typeDiff
 
     const colorDiff =
-      MARKER_COLORS.findIndex((color) => color.value === left.color) -
-      MARKER_COLORS.findIndex((color) => color.value === right.color)
+      (left.color ? MARKER_COLOR_ORDER[left.color] : -1) -
+      (right.color ? MARKER_COLOR_ORDER[right.color] : -1)
     if (colorDiff !== 0) return colorDiff
 
     return markerValueIndex(left) - markerValueIndex(right)
@@ -161,9 +193,11 @@ export function toggleMarkerInList(markers: Marker[], marker: Marker): Marker[] 
 export function markersForType(type: MarkerType): Marker[] {
   if (type === 'progress') return PROGRESS_VALUES.map((value) => ({ type, value }))
   if (type === 'priority') {
-    return PRIORITY_VALUES.flatMap((value) =>
-      MARKER_COLORS.map((color) => ({ type, color: color.value, value })),
-    )
+    return PRIORITY_VALUES.map((value, index) => ({
+      type,
+      color: PRIORITY_COLORS[index],
+      value,
+    }))
   }
   if (type === 'symbol') {
     return SYMBOL_VALUES.flatMap((value) =>
@@ -297,16 +331,18 @@ function glyphsFor(marker: Marker): GlyphPrimitive[] {
 }
 
 export function markerVisual(marker: Marker): MarkerVisual {
-  if (marker.type === 'solid') {
+  const normalized = normalizeMarker(marker)
+
+  if (normalized.type === 'solid') {
     return {
       kind: 'solid',
-      background: MARKER_COLOR_HEX[marker.color ?? 'gray'],
+      background: MARKER_COLOR_HEX[normalized.color ?? 'gray'],
       glyphs: [],
     }
   }
 
-  if (marker.type === 'progress') {
-    const fraction = PROGRESS_FRACTIONS[marker.value ?? '0'] ?? 0
+  if (normalized.type === 'progress') {
+    const fraction = PROGRESS_FRACTIONS[normalized.value ?? '0'] ?? 0
     return {
       kind: 'progress',
       background: '#F0FDF4',
@@ -318,7 +354,7 @@ export function markerVisual(marker: Marker): MarkerVisual {
 
   return {
     kind: 'glyph',
-    background: MARKER_COLOR_HEX[marker.color ?? 'gray'],
-    glyphs: glyphsFor(marker),
+    background: MARKER_COLOR_HEX[normalized.color ?? 'gray'],
+    glyphs: glyphsFor(normalized),
   }
 }

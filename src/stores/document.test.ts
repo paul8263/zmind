@@ -322,14 +322,14 @@ describe('document markers', () => {
     store.toggleMarker(nodeId, { type: 'priority', color: 'red', value: '1' })
     expect(store.doc.root.markers).toEqual([{ type: 'priority', color: 'red', value: '1' }])
 
-    store.toggleMarker(nodeId, { type: 'priority', color: 'blue', value: '2' })
-    expect(store.doc.root.markers).toEqual([{ type: 'priority', color: 'blue', value: '2' }])
+    store.toggleMarker(nodeId, { type: 'priority', color: 'orange', value: '2' })
+    expect(store.doc.root.markers).toEqual([{ type: 'priority', color: 'orange', value: '2' }])
 
     store.toggleMarker(nodeId, { type: 'flag', color: 'red' })
     expect(store.doc.root.markers).toHaveLength(2)
 
     store.removeMarker(nodeId, 'flag')
-    expect(store.doc.root.markers).toEqual([{ type: 'priority', color: 'blue', value: '2' }])
+    expect(store.doc.root.markers).toEqual([{ type: 'priority', color: 'orange', value: '2' }])
 
     store.clearMarkers(nodeId)
     expect(store.doc.root.markers).toBeUndefined()
@@ -509,15 +509,13 @@ describe('relationship path editing', () => {
     expect(store.setNodeProgress(second.id, node.id, '50')).toBe(true)
 
     expect(store.activeSheetId).toBe(second.id)
-    expect(findNode(store.doc.root, node.id)?.markers).toEqual([
-      { type: 'progress', value: '50' },
-    ])
+    expect(findNode(store.doc.root, node.id)?.markers).toEqual([{ type: 'progress', value: '50' }])
 
     store.undo()
     expect(findNode(store.doc.root, node.id)?.markers).toBeUndefined()
   })
 
-  it('keeps the priority color when changing priority', () => {
+  it('uses the fixed color for each priority level', () => {
     const store = useDocumentStore()
     const sheet = createBlankSheet()
     const node = createTopic('任务')
@@ -525,10 +523,14 @@ describe('relationship path editing', () => {
     store.loadWorkbook(createWorkbookFromSheet(sheet))
 
     expect(store.setNodePriority(sheet.id, node.id, '2')).toBe(true)
-    const priority = findNode(store.doc.root, node.id)?.markers?.find(
-      (marker) => marker.type === 'priority',
-    )
-    expect(priority).toEqual({ type: 'priority', color: 'red', value: '2' })
+    expect(
+      findNode(store.doc.root, node.id)?.markers?.find((marker) => marker.type === 'priority'),
+    ).toEqual({ type: 'priority', color: 'orange', value: '2' })
+
+    expect(store.setNodePriority(sheet.id, node.id, '3')).toBe(true)
+    expect(
+      findNode(store.doc.root, node.id)?.markers?.find((marker) => marker.type === 'priority'),
+    ).toEqual({ type: 'priority', color: 'yellow', value: '3' })
 
     expect(store.setNodePriority(sheet.id, node.id, null)).toBe(true)
     expect(findNode(store.doc.root, node.id)?.markers).toBeUndefined()
@@ -542,6 +544,7 @@ describe('relationship path editing', () => {
     store.loadWorkbook(createWorkbookFromSheet(sheet))
 
     expect(store.setNodeProgress(sheet.id, node.id, '99')).toBe(false)
+    expect(store.setNodePriority(sheet.id, node.id, '8')).toBe(false)
     expect(store.setNodePriority(sheet.id, node.id, '10')).toBe(false)
     expect(findNode(store.doc.root, node.id)?.markers).toBeUndefined()
   })

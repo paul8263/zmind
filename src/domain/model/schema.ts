@@ -43,7 +43,16 @@ const markerTypeSchema = z.enum([
   'symbol',
 ])
 
-const markerColorSchema = z.enum(['red', 'orange', 'yellow', 'green', 'blue', 'purple', 'gray'])
+const markerColorSchema = z.enum([
+  'red',
+  'orange',
+  'yellow',
+  'green',
+  'cyan',
+  'blue',
+  'purple',
+  'gray',
+])
 
 const markerSchema = z.object({
   type: markerTypeSchema,

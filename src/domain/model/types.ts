@@ -31,7 +31,8 @@ export interface NodeStyle {
 
 export type MarkerType = 'solid' | 'priority' | 'progress' | 'flag' | 'star' | 'portrait' | 'symbol'
 
-export type MarkerColor = 'red' | 'orange' | 'yellow' | 'green' | 'blue' | 'purple' | 'gray'
+export type MarkerColor =
+  'red' | 'orange' | 'yellow' | 'green' | 'cyan' | 'blue' | 'purple' | 'gray'
 
 export type MarkerSymbol =
   | 'heart'

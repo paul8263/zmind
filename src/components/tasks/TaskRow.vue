@@ -3,7 +3,7 @@ import { LocateFixed } from '@lucide/vue'
 import { computed } from 'vue'
 
 import MarkerIcon from '@/components/markers/MarkerIcon.vue'
-import { PROGRESS_VALUES } from '@/domain/markers/catalog'
+import { PRIORITY_VALUES, PROGRESS_VALUES } from '@/domain/markers/catalog'
 import type { Marker } from '@/domain/model/types'
 import type { TaskItem } from '@/domain/tasks/types'
 import { useI18n } from '@/i18n'
@@ -83,7 +83,7 @@ function onProgressChange(event: Event) {
         @change="onPriorityChange"
       >
         <option value="">{{ t('tasks.priority.none') }}</option>
-        <option v-for="value in 9" :key="value" :value="String(value)">
+        <option v-for="value in PRIORITY_VALUES" :key="value" :value="value">
           {{ t('tasks.priorityValue', { value }) }}
         </option>
       </select>

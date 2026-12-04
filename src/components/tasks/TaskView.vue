@@ -3,6 +3,7 @@ import { ArrowLeft, LayoutGrid, List, Search, X } from '@lucide/vue'
 import { computed, nextTick, ref } from 'vue'
 
 import { useNodeNavigation } from '@/composables/useNodeNavigation'
+import { PRIORITY_VALUES } from '@/domain/markers/catalog'
 import { collectTasks, taskStats } from '@/domain/tasks/extract'
 import { buildTaskGroups } from '@/domain/tasks/group'
 import type { TaskGroupBy, TaskItem, TaskStatus } from '@/domain/tasks/types'
@@ -267,7 +268,7 @@ function onGroupByChange(event: Event) {
         >
           <option value="all">{{ t('tasks.filter.priority') }}</option>
           <option value="none">{{ t('tasks.priority.none') }}</option>
-          <option v-for="value in 9" :key="value" :value="String(value)">
+          <option v-for="value in PRIORITY_VALUES" :key="value" :value="value">
             {{ t('tasks.priorityValue', { value }) }}
           </option>
         </select>

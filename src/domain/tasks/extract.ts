@@ -1,4 +1,5 @@
 import type { Marker, MindMapWorkbook, TopicNode } from '@/domain/model/types'
+import { PRIORITY_VALUES, priorityColor } from '@/domain/markers/catalog'
 
 import type { TaskItem, TaskStats, TaskStatus } from './types'
 
@@ -13,8 +14,8 @@ export function taskStatus(progress: number | null): TaskStatus {
 function priorityValue(marker: Marker | undefined): number | null {
   if (!marker?.value) return null
 
-  const value = Number.parseInt(marker.value, 10)
-  return Number.isFinite(value) && value >= 1 && value <= 9 ? value : null
+  const index = PRIORITY_VALUES.indexOf(marker.value as (typeof PRIORITY_VALUES)[number])
+  return index >= 0 ? index + 1 : null
 }
 
 function progressValue(marker: Marker | undefined): number | null {
@@ -47,7 +48,7 @@ export function collectTasks(workbook: MindMapWorkbook): TaskItem[] {
           nodeId: node.id,
           title: node.title,
           priority: priorityValue(priorityMarker),
-          priorityColor: priorityMarker?.color ?? null,
+          priorityColor: priorityMarker ? priorityColor(priorityMarker.value) : null,
           progress,
           status: taskStatus(progress),
           branchId: currentBranch?.id ?? null,

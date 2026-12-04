@@ -43,6 +43,21 @@ describe('MarkerPanel', () => {
     ])
   })
 
+  it('offers seven fixed-color priority levels', () => {
+    const { wrapper } = mountPanel()
+    const options = wrapper.findAll('[data-marker-section="priority"] [data-marker-option]')
+
+    expect(options.map((option) => option.attributes('data-marker-option'))).toEqual([
+      'priority|red|1',
+      'priority|orange|2',
+      'priority|yellow|3',
+      'priority|green|4',
+      'priority|cyan|5',
+      'priority|blue|6',
+      'priority|purple|7',
+    ])
+  })
+
   it('toggles a marker variant on click', async () => {
     const { store, wrapper } = mountPanel()
     const redStar = wrapper.find('[data-marker-option="star|red|"]')

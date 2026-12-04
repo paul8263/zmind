@@ -21,12 +21,24 @@ describe('marker catalog', () => {
 
   it('lists every color variant for each category', () => {
     expect(markersForType('solid')).toHaveLength(7)
-    expect(markersForType('priority')).toHaveLength(63)
+    expect(markersForType('priority')).toHaveLength(7)
     expect(markersForType('progress')).toHaveLength(7)
     expect(markersForType('flag')).toHaveLength(7)
     expect(markersForType('star')).toHaveLength(7)
     expect(markersForType('portrait')).toHaveLength(7)
     expect(markersForType('symbol')).toHaveLength(63)
+  })
+
+  it('uses a fixed color for each priority level', () => {
+    expect(markersForType('priority').map((marker) => [marker.value, marker.color])).toEqual([
+      ['1', 'red'],
+      ['2', 'orange'],
+      ['3', 'yellow'],
+      ['4', 'green'],
+      ['5', 'cyan'],
+      ['6', 'blue'],
+      ['7', 'purple'],
+    ])
   })
 
   it('exposes color variants directly without a separate color step', () => {
@@ -44,7 +56,7 @@ describe('marker catalog', () => {
 
   it('toggles, replaces and removes markers within a category', () => {
     const first: Marker = { type: 'priority', color: 'red', value: '1' }
-    const second: Marker = { type: 'priority', color: 'red', value: '2' }
+    const second: Marker = { type: 'priority', color: 'orange', value: '2' }
 
     let markers = toggleMarkerInList([], first)
     expect(markers).toEqual([first])
@@ -78,10 +90,14 @@ describe('marker catalog', () => {
     expect(sortMarkers(markers).map(markerKey)).toEqual([
       'solid|green|',
       'priority|red|1',
-      'priority|blue|2',
+      'priority|orange|2',
       'progress||50',
       'symbol|red|heart',
     ])
+  })
+
+  it('canonicalizes legacy priority colors in marker keys', () => {
+    expect(markerKey({ type: 'priority', color: 'blue', value: '2' })).toBe('priority|orange|2')
   })
 
   it('creates solid, progress and glyph visuals', () => {
@@ -92,6 +108,7 @@ describe('marker catalog', () => {
       kind: 'text',
       text: '1',
     })
+    expect(markerVisual({ type: 'priority', color: 'blue', value: '2' }).background).toBe('#F97316')
     expect(markerVisual({ type: 'symbol', color: 'red', value: 'heart' }).glyphs).toHaveLength(1)
   })
 
