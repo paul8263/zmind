@@ -9,6 +9,7 @@ import {
   History,
   Languages,
   List,
+  ListOrdered,
   Moon,
   Redo2,
   Save,
@@ -346,8 +347,9 @@ onMounted(async () => {
 
     try {
       await windowState.start()
-      unlistenMenu = await listen<string>('menu-action', (event) =>
-        void handleMenuAction(event.payload),
+      unlistenMenu = await listen<string>(
+        'menu-action',
+        (event) => void handleMenuAction(event.payload),
       ).catch(() => undefined)
       unlistenOpenFile = await listen<string>('open-file', (event) =>
         fileStore.requestOpenPath(event.payload),
@@ -583,6 +585,19 @@ onBeforeUnmount(() => {
             {{ item.label }}
           </option>
         </select>
+
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          :class="{ 'bg-accent text-accent-foreground': docStore.doc.numbering }"
+          :title="t('canvas.numbering')"
+          :aria-label="t('canvas.numbering')"
+          :aria-pressed="Boolean(docStore.doc.numbering)"
+          data-toggle-numbering
+          @click="docStore.setNumbering(!docStore.doc.numbering)"
+        >
+          <ListOrdered />
+        </Button>
 
         <span
           v-if="docStore.selectedNode"

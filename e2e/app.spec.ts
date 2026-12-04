@@ -127,6 +127,22 @@ test('navigates with the minimap and toggles it', async ({ page }) => {
   await expect(minimap).toHaveCount(0)
 })
 
+test('shows auto numbering on the canvas and outline', async ({ page }) => {
+  await page.locator('[data-toggle-numbering]').click()
+
+  const branch = page.locator('[data-node-id][data-depth="1"]').filter({ hasText: '快速记录' })
+  const leaf = page.locator('[data-node-id][data-depth="2"]').filter({ hasText: 'Tab 创建子主题' })
+  await expect(branch.locator('[data-node-number]')).toHaveText('1')
+  await expect(leaf.locator('[data-node-number]')).toHaveText('1.1')
+
+  await page.locator('[data-toggle-outline]').click()
+  await expect(page.locator('[data-outline-number]').first()).toHaveText('1')
+
+  await page.locator('[data-toggle-numbering]').click()
+  await expect(page.locator('[data-node-number]')).toHaveCount(0)
+  await expect(page.locator('[data-outline-number]')).toHaveCount(0)
+})
+
 test('reorders outline entries by dragging and syncs the canvas', async ({ page }) => {
   await page.locator('[data-toggle-outline]').click()
   const panel = page.locator('[data-outline-panel]')

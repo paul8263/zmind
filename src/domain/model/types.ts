@@ -131,6 +131,7 @@ export interface MindMapSheet {
   root: TopicNode
   themeId: string
   structure: Structure
+  numbering?: boolean
   relationships: Relationship[]
   boundaries: Boundary[]
   summaries: Summary[]

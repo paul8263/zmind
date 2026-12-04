@@ -23,10 +23,7 @@ import {
   toggleCollapse,
   type PlacementMode,
 } from '@/domain/commands/tree'
-import {
-  cloneTopicForest,
-  insertTopicForest,
-} from '@/domain/commands/clipboard'
+import { cloneTopicForest, insertTopicForest } from '@/domain/commands/clipboard'
 import {
   createBlankSheet,
   createDemoSheet,
@@ -302,8 +299,7 @@ export const useDocumentStore = defineStore('document', {
         valid.push(id)
       }
 
-      const primary =
-        primaryId && valid.includes(primaryId) ? primaryId : (valid[0] ?? null)
+      const primary = primaryId && valid.includes(primaryId) ? primaryId : (valid[0] ?? null)
       const anchor = anchorId && valid.includes(anchorId) ? anchorId : primary
 
       this.selectedNodeIds = valid
@@ -362,8 +358,7 @@ export const useDocumentStore = defineStore('document', {
           return
         }
 
-        const primary =
-          this.selectedNodeId === id ? next[next.length - 1] : this.selectedNodeId
+        const primary = this.selectedNodeId === id ? next[next.length - 1] : this.selectedNodeId
         this.setSelection(next, primary, id)
         return
       }
@@ -414,9 +409,7 @@ export const useDocumentStore = defineStore('document', {
       }
 
       const primary =
-        this.selectedNodeId && valid.includes(this.selectedNodeId)
-          ? this.selectedNodeId
-          : valid[0]
+        this.selectedNodeId && valid.includes(this.selectedNodeId) ? this.selectedNodeId : valid[0]
       const anchor =
         this.selectionAnchorId && valid.includes(this.selectionAnchorId)
           ? this.selectionAnchorId
@@ -564,9 +557,7 @@ export const useDocumentStore = defineStore('document', {
       if (topLevel.length === 0) return false
 
       const order = visibleTopicIds(this.doc.root)
-      const sorted = topLevel
-        .slice()
-        .sort((a, b) => order.indexOf(a) - order.indexOf(b))
+      const sorted = topLevel.slice().sort((a, b) => order.indexOf(a) - order.indexOf(b))
       const clones: TopicNode[] = []
 
       this.mutate((draft) => {
@@ -618,18 +609,12 @@ export const useDocumentStore = defineStore('document', {
       const topLevel = topLevelSelection(this.doc.root, ids)
       if (topLevel.length === 0) return false
 
-      if (
-        topLevel.some(
-          (id) => id === parentId || isDescendant(this.doc.root, id, parentId),
-        )
-      ) {
+      if (topLevel.some((id) => id === parentId || isDescendant(this.doc.root, id, parentId))) {
         return false
       }
 
       const order = visibleTopicIds(this.doc.root)
-      const sorted = topLevel
-        .slice()
-        .sort((a, b) => order.indexOf(a) - order.indexOf(b))
+      const sorted = topLevel.slice().sort((a, b) => order.indexOf(a) - order.indexOf(b))
       const clones = sorted
         .map((id) => findNode(this.doc.root, id))
         .filter((node): node is TopicNode => Boolean(node))
@@ -652,19 +637,13 @@ export const useDocumentStore = defineStore('document', {
       this.editingNodeId = null
       return true
     },
-    duplicateManyToTarget(
-      nodeIds: string[],
-      targetId: string,
-      mode: PlacementMode,
-    ): boolean {
+    duplicateManyToTarget(nodeIds: string[], targetId: string, mode: PlacementMode): boolean {
       const ids = nodeIds.filter((id) => id !== this.doc.root.id)
       const topLevel = topLevelSelection(this.doc.root, ids)
       if (topLevel.length === 0) return false
 
       const order = visibleTopicIds(this.doc.root)
-      const sorted = topLevel
-        .slice()
-        .sort((a, b) => order.indexOf(a) - order.indexOf(b))
+      const sorted = topLevel.slice().sort((a, b) => order.indexOf(a) - order.indexOf(b))
       const clones = sorted
         .map((id) => findNode(this.doc.root, id))
         .filter((node): node is TopicNode => Boolean(node))
@@ -826,6 +805,13 @@ export const useDocumentStore = defineStore('document', {
 
       this.mutate((draft) => {
         draft.structure = structure
+      })
+    },
+    setNumbering(enabled: boolean) {
+      if ((this.doc.numbering ?? false) === enabled) return
+
+      this.mutate((draft) => {
+        draft.numbering = enabled
       })
     },
     setTheme(themeId: string) {
@@ -1092,9 +1078,7 @@ export const useDocumentStore = defineStore('document', {
     },
     addSummaryGroups(groups: string[][]): string[] {
       const normalized = groups
-        .map((group) =>
-          Array.from(new Set(group)).filter((id) => findNode(this.doc.root, id)),
-        )
+        .map((group) => Array.from(new Set(group)).filter((id) => findNode(this.doc.root, id)))
         .filter((group) => group.length > 0)
       if (normalized.length === 0) return []
 
@@ -1131,8 +1115,7 @@ export const useDocumentStore = defineStore('document', {
         if (!summary) return
 
         if ('title' in patch) {
-          summary.title =
-            patch.title?.trim() || translate(useUiStore().locale, 'summary.default')
+          summary.title = patch.title?.trim() || translate(useUiStore().locale, 'summary.default')
         }
         if ('color' in patch) {
           const color = patch.color?.trim()

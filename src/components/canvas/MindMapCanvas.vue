@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  Check,
   ClipboardPaste,
   Copy,
   CopyPlus,
@@ -9,6 +10,7 @@ import {
   GitBranch,
   Keyboard as KeyboardIcon,
   ListPlus,
+  ListOrdered,
   Map as MapIcon,
   Maximize,
   Minimize,
@@ -125,6 +127,7 @@ interface ContextMenuItem {
   icon: Component
   disabled?: boolean
   danger?: boolean
+  checked?: boolean
   action: () => void
 }
 
@@ -305,6 +308,13 @@ const contextMenuItems = computed<ContextMenuItem[]>(() => {
         label: t('canvas.fitSelection'),
         icon: Focus,
         action: () => fitSelectionToView(),
+      },
+      {
+        id: 'numbering',
+        label: t('canvas.numbering'),
+        icon: ListOrdered,
+        checked: Boolean(docStore.doc.numbering),
+        action: () => docStore.setNumbering(!docStore.doc.numbering),
       },
       {
         id: 'expand-all',
@@ -659,6 +669,7 @@ function nodeMemo(node: LayoutNode) {
     node.width,
     node.height,
     node.branchColor,
+    node.numberLabel,
     docStore.selectedNodeIds.includes(node.id),
     docStore.selectedNodeId === node.id,
     docStore.editingNodeId === node.id && docStore.editingSource === 'canvas',
@@ -1938,6 +1949,7 @@ onBeforeUnmount(() => {
           :class="item.danger ? 'text-red-500' : 'text-muted-foreground'"
         />
         <span class="min-w-0 flex-1 truncate">{{ item.label }}</span>
+        <Check v-if="item.checked" class="size-3.5 shrink-0 text-sky-500" data-context-checked />
         <span v-if="item.shortcut" class="shrink-0 font-mono text-[10px] text-muted-foreground">
           {{ item.shortcut }}
         </span>

@@ -209,4 +209,20 @@ describe('logical layout', () => {
     expect(connection.width).toBe(2)
     expect(connection.dasharray).toBeUndefined()
   })
+
+  it('adds number labels when numbering is enabled', () => {
+    const doc = makeDocument()
+    const [first, second] = doc.root.children
+
+    const plain = layoutDocument(doc)
+    expect(plain.byId.get(first.id)?.numberLabel).toBeUndefined()
+
+    doc.numbering = true
+    const numbered = layoutDocument(doc)
+
+    expect(numbered.byId.get(doc.root.id)?.numberLabel).toBeUndefined()
+    expect(numbered.byId.get(first.id)?.numberLabel).toBe('1')
+    expect(numbered.byId.get(first.children[0].id)?.numberLabel).toBe('1.1')
+    expect(numbered.byId.get(second.id)?.numberLabel).toBe('2')
+  })
 })

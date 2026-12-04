@@ -46,6 +46,16 @@ describe('SVG export', () => {
     expect(rendered.svg).toContain('#22C55E')
   })
 
+  it('renders numbers when the sheet enables numbering', () => {
+    const doc = makeDocument()
+    doc.numbering = true
+
+    const rendered = renderDocumentSvg(doc, resolveTheme('classic'))
+
+    expect(rendered.svg).toContain('1 Child')
+    expect(rendered.svg).toContain('1.1 Grandchild')
+  })
+
   it('uses the theme background and node colors', () => {
     const doc = makeDocument()
     const theme = resolveTheme('ocean')
@@ -151,9 +161,7 @@ describe('SVG export', () => {
 
     doc.relationships[0].style = { line: 'orthogonal' }
     const orthogonal = renderDocumentSvg(doc, resolveTheme('classic'))
-    const path = orthogonal.svg.match(
-      /data-relationship-id="r1"><path d="([^"]+)"/,
-    )?.[1]
+    const path = orthogonal.svg.match(/data-relationship-id="r1"><path d="([^"]+)"/)?.[1]
 
     expect(path).toBeTruthy()
     expect(path).not.toContain('L')
@@ -168,6 +176,16 @@ describe('Markdown export', () => {
     expect(markdown).toContain('- Child<br>with two lines')
     expect(markdown).toContain('  - Grandchild')
     expect(markdown.endsWith('\n')).toBe(true)
+  })
+
+  it('does not write auto numbers into text exports', () => {
+    const doc = makeDocument()
+    doc.numbering = true
+
+    const markdown = documentToMarkdown(doc)
+
+    expect(markdown).toContain('- Child<br>with two lines')
+    expect(markdown).not.toContain('1.1 Grandchild')
   })
 
   it('exports markers as readable text', () => {

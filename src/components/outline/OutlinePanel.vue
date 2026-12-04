@@ -20,19 +20,12 @@ import {
   X,
 } from '@lucide/vue'
 import { useVirtualizer } from '@tanstack/vue-virtual'
-import {
-  computed,
-  nextTick,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  watch,
-  type Component,
-} from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
 
 import { Button } from '@/components/ui/button'
 import { useNodeClipboard } from '@/composables/useNodeClipboard'
 import { markerLabel } from '@/domain/markers/labels'
+import { buildNumbering } from '@/domain/model/numbering'
 import { findNode, topLevelSelection } from '@/domain/model/tree'
 import {
   resolveOutlineDrop,
@@ -104,16 +97,13 @@ const rows = computed(() =>
   flattenOutline(docStore.doc.root, {
     query: searchQuery.value,
     markerLabel: (marker) => markerLabel(marker, t),
+    numbering: docStore.doc.numbering ? buildNumbering(docStore.doc.root) : undefined,
   }),
 )
 const matchedRows = computed(() =>
-  rows.value
-    .map((row, index) => ({ row, index }))
-    .filter((item) => item.row.matched),
+  rows.value.map((row, index) => ({ row, index })).filter((item) => item.row.matched),
 )
-const activeMatchId = computed(
-  () => matchedRows.value[activeMatchIndex.value]?.row.id ?? null,
-)
+const activeMatchId = computed(() => matchedRows.value[activeMatchIndex.value]?.row.id ?? null)
 
 const virtualizer = useVirtualizer(
   computed(() => ({
@@ -678,10 +668,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div
-      v-if="searchOpen"
-      class="flex shrink-0 items-center gap-1 border-b border-border p-1.5"
-    >
+    <div v-if="searchOpen" class="flex shrink-0 items-center gap-1 border-b border-border p-1.5">
       <Search class="ml-1 size-3.5 shrink-0 text-muted-foreground" />
       <input
         ref="searchInputRef"

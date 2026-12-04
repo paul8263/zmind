@@ -44,12 +44,7 @@ function markerAngle(tangent: { x: number; y: number }, reverse: boolean): numbe
   return Math.round(((Math.atan2(y, x) * 180) / Math.PI) * 100) / 100
 }
 
-function renderIndicatorSvg(
-  kind: 'notes' | 'link',
-  x: number,
-  y: number,
-  color: string,
-): string {
+function renderIndicatorSvg(kind: 'notes' | 'link', x: number, y: number, color: string): string {
   const stroke = escapeXml(color)
   const transform = `translate(${number(x)} ${number(y)})`
 
@@ -92,6 +87,7 @@ export function renderDocumentSvg(
         node.node.markers,
         node.indicators,
         node.node.image,
+        node.numberLabel,
       ).lines
       const lineHeight = Math.round(style.fontSize * style.lineHeight)
       const contentX = node.x + borders.full + style.paddingX
@@ -210,8 +206,7 @@ export function renderDocumentSvg(
         relationship.arrow === 'target' || relationship.arrow === 'both'
           ? ` marker-end="url(#${end})"`
           : ''
-      const startMarker =
-        relationship.arrow === 'both' ? ` marker-start="url(#${start})"` : ''
+      const startMarker = relationship.arrow === 'both' ? ` marker-start="url(#${start})"` : ''
       const dash = relationship.dasharray
         ? ` stroke-dasharray="${escapeXml(relationship.dasharray)}"`
         : ''

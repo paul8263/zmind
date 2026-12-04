@@ -151,6 +151,7 @@ const baseSheetShape = {
   root: topicNodeSchema,
   themeId: z.string(),
   structure: structureSchema,
+  numbering: z.boolean().optional(),
   relationships: z.array(relationshipSchema),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -205,21 +206,17 @@ function migrateV2Sheet(sheet: V2Sheet): MindMapSheet {
     themeId: sheet.themeId,
     structure: sheet.structure,
     relationships: sheet.relationships,
-    boundaries: sheet.boundaries.map(
-      (boundary): Boundary => ({
-        id: boundary.id,
-        nodeIds: [boundary.nodeId],
-        ...(boundary.label !== undefined ? { label: boundary.label } : {}),
-        ...(boundary.color !== undefined ? { color: boundary.color } : {}),
-      }),
-    ),
-    summaries: sheet.summaries.map(
-      (summary): Summary => ({
-        id: summary.id,
-        nodeIds: [summary.nodeId],
-        title: summary.title,
-      }),
-    ),
+    boundaries: sheet.boundaries.map((boundary): Boundary => ({
+      id: boundary.id,
+      nodeIds: [boundary.nodeId],
+      ...(boundary.label !== undefined ? { label: boundary.label } : {}),
+      ...(boundary.color !== undefined ? { color: boundary.color } : {}),
+    })),
+    summaries: sheet.summaries.map((summary): Summary => ({
+      id: summary.id,
+      nodeIds: [summary.nodeId],
+      title: summary.title,
+    })),
     createdAt: sheet.createdAt,
     updatedAt: sheet.updatedAt,
   }

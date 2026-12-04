@@ -107,6 +107,16 @@ describe('document store', () => {
     expect(store.doc.structure).toBe('logic-right')
   })
 
+  it('toggles numbering per sheet and supports undoing it', () => {
+    const store = useDocumentStore()
+
+    store.setNumbering(true)
+    expect(store.doc.numbering).toBe(true)
+
+    store.undo()
+    expect(store.doc.numbering).toBeUndefined()
+  })
+
   it('changes theme and supports undoing it', () => {
     const store = useDocumentStore()
 
@@ -354,10 +364,7 @@ describe('summary groups', () => {
       draft.root.children = [a, b, c]
     })
 
-    const ids = store.addSummaryGroups([
-      [a.id, b.id],
-      [c.id],
-    ])
+    const ids = store.addSummaryGroups([[a.id, b.id], [c.id]])
 
     expect(ids).toHaveLength(2)
     expect(store.doc.summaries).toHaveLength(2)
@@ -436,9 +443,9 @@ describe('relationship path editing', () => {
     store.setRelationshipAnchor(relationshipId, 'to', { side: 'bottom', position: 0.5 })
     store.setRelationshipControl(relationshipId, 'to', { dx: 20, dy: 30 })
 
-    expect(
-      store.doc.relationships.find((item) => item.id === relationshipId)?.style?.line,
-    ).toBe('bezier')
+    expect(store.doc.relationships.find((item) => item.id === relationshipId)?.style?.line).toBe(
+      'bezier',
+    )
 
     store.resetRelationshipPath(relationshipId)
 

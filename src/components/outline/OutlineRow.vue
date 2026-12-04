@@ -144,6 +144,13 @@ function onEditorKeydown(event: KeyboardEvent) {
     </button>
     <span v-else class="size-4 shrink-0" />
 
+    <span
+      v-if="row.numberLabel"
+      class="mr-1 shrink-0 text-muted-foreground tabular-nums"
+      data-outline-number
+      >{{ row.numberLabel }}</span
+    >
+
     <textarea
       v-if="isEditing"
       ref="editorRef"

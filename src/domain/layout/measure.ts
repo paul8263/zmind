@@ -132,6 +132,7 @@ export function measureNodeSize(
   markers?: Marker[],
   indicators?: NodeIndicators,
   image?: ImageRef,
+  numberLabel?: string,
 ): MeasuredNodeSize {
   const { fontSize, fontWeight, font, visual } = getEffectiveFont(depth, nodeStyle)
   const effectiveVisual: NodeVisualStyle = { ...visual, fontSize, fontWeight }
@@ -147,7 +148,8 @@ export function measureNodeSize(
   const imageLayout = measureImage(image)
   const imageSpaceHeight = imageLayout ? imageLayout.height + IMAGE_GAP : 0
   const textMaxWidth = Math.max(40, contentMaxWidth - markerWidth - indicatorsWidth)
-  const lines = wrapText(title, textMaxWidth, font)
+  const displayTitle = numberLabel ? `${numberLabel} ${title}` : title
+  const lines = wrapText(displayTitle, textMaxWidth, font)
   const textWidth = lines.reduce((max, line) => Math.max(max, measureTextWidth(line, font)), 0)
   const contentWidth = Math.max(markerWidth + textWidth + indicatorsWidth, imageLayout?.width ?? 0)
   const width = Math.min(

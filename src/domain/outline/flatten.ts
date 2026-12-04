@@ -11,11 +11,13 @@ export interface OutlineRow {
   collapsed: boolean
   matched: boolean
   titleRanges: TextRange[]
+  numberLabel?: string
 }
 
 export interface OutlineFilterOptions {
   query?: string
   markerLabel?: (marker: NonNullable<TopicNode['markers']>[number]) => string
+  numbering?: ReadonlyMap<string, string>
 }
 
 export function flattenOutline(
@@ -54,6 +56,7 @@ export function flattenOutline(
       collapsed: node.collapsed,
       matched: Boolean(match),
       titleRanges: match?.titleRanges ?? [],
+      numberLabel: options.numbering?.get(node.id),
     })
 
     if (!query && node.collapsed) return

@@ -197,11 +197,7 @@ function handleContextMenu(event: MouseEvent) {
     @dblclick.stop="emit('edit', node.id)"
     @contextmenu.stop="handleContextMenu"
   >
-    <div
-      v-if="hasImage && imageLayout"
-      class="mb-1.5 flex w-full justify-center"
-      data-node-image
-    >
+    <div v-if="hasImage && imageLayout" class="mb-1.5 flex w-full justify-center" data-node-image>
       <div class="group relative">
         <img
           :src="imageSrc"
@@ -262,6 +258,9 @@ function handleContextMenu(event: MouseEvent) {
         class="min-w-0 flex-1 break-words whitespace-pre-wrap"
         :class="{ 'opacity-50': !node.node.title }"
       >
+        <span v-if="node.numberLabel" class="mr-1 opacity-60" data-node-number>{{
+          node.numberLabel
+        }}</span>
         <template v-if="!node.node.title">{{ t('topic.untitled') }}</template>
         <template v-else>
           <template v-for="(segment, index) in titleSegments" :key="index">

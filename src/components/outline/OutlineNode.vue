@@ -11,6 +11,8 @@ const props = defineProps<{
   node: TopicNode
   depth: number
   draggingId?: string | null
+  numbering?: boolean
+  numberLabel?: string
 }>()
 
 const docStore = useDocumentStore()
@@ -25,6 +27,10 @@ const primary = computed(() => docStore.selectedNodeId === props.node.id)
 const isEditing = computed(
   () => docStore.editingNodeId === props.node.id && docStore.editingSource === 'outline',
 )
+
+function childLabel(index: number): string {
+  return props.numberLabel ? `${props.numberLabel}.${index + 1}` : String(index + 1)
+}
 
 const editorValue = ref('')
 const editorRef = ref<HTMLTextAreaElement | null>(null)
@@ -126,6 +132,13 @@ function onEditorKeydown(event: KeyboardEvent) {
       </button>
       <span v-else class="size-4 shrink-0" />
 
+      <span
+        v-if="numbering && numberLabel"
+        class="mr-1 shrink-0 text-muted-foreground tabular-nums"
+        data-outline-number
+        >{{ numberLabel }}</span
+      >
+
       <textarea
         v-if="isEditing"
         ref="editorRef"
@@ -163,11 +176,13 @@ function onEditorKeydown(event: KeyboardEvent) {
     </div>
 
     <OutlineNode
-      v-for="child in isCollapsed ? [] : node.children"
+      v-for="(child, index) in isCollapsed ? [] : node.children"
       :key="child.id"
       :node="child"
       :depth="depth + 1"
       :dragging-id="draggingId"
+      :numbering="numbering"
+      :number-label="childLabel(index)"
     />
   </div>
 </template>

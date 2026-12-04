@@ -1,19 +1,12 @@
-import type {
-  MindMapSheet,
-  RelationshipLineType,
-  Structure,
-  TopicNode,
-} from '@/domain/model/types'
+import type { MindMapSheet, RelationshipLineType, Structure, TopicNode } from '@/domain/model/types'
+import { buildNumbering } from '@/domain/model/numbering'
 import type { MarkerLayout } from '@/domain/markers/layout'
 import { CLASSIC_THEME, type MindMapTheme } from '@/domain/theme'
 
 import { measureNodeSize, nodeIndicators, type ImageLayout, type NodeIndicators } from './measure'
 import type { NodeVisualStyle } from './style'
 import type { RelationshipSide, RoutePoint } from './relationship-route'
-import {
-  buildSummaryLayoutPlan,
-  type SummaryLayoutPlan,
-} from './summary-layout'
+import { buildSummaryLayoutPlan, type SummaryLayoutPlan } from './summary-layout'
 import { decorateLayout } from './decorations'
 
 export const H_GAP = 64
@@ -43,6 +36,7 @@ export interface LayoutNode {
   markerLayout: MarkerLayout | null
   indicators: NodeIndicators
   imageLayout: ImageLayout | null
+  numberLabel?: string
 }
 
 export interface Connection {
@@ -140,6 +134,7 @@ export interface MeasuredNode {
   markerLayout: MarkerLayout | null
   indicators: NodeIndicators
   imageLayout: ImageLayout | null
+  numberLabel?: string
 }
 
 export function childrenBlockHeight(children: MeasuredNode[]): number {
@@ -161,8 +156,10 @@ export function measureSubtree(
   depth: number,
   orientation: Orientation,
   childOrder?: SummaryLayoutPlan['childOrder'],
+  numbering?: ReadonlyMap<string, string>,
 ): MeasuredNode {
   const indicators = nodeIndicators(node)
+  const numberLabel = numbering?.get(node.id)
   const size = measureNodeSize(
     node.title,
     depth,
@@ -170,12 +167,13 @@ export function measureSubtree(
     node.markers,
     indicators,
     node.image,
+    numberLabel,
   )
   const orderedChildren = childOrder?.get(node.id) ?? node.children
   const children = node.collapsed
     ? []
     : orderedChildren.map((child) =>
-        measureSubtree(child, depth + 1, orientation, childOrder),
+        measureSubtree(child, depth + 1, orientation, childOrder, numbering),
       )
 
   if (orientation === 'vertical') {
@@ -192,6 +190,7 @@ export function measureSubtree(
       markerLayout: size.markerLayout,
       indicators: size.indicators,
       imageLayout: size.imageLayout,
+      numberLabel,
       subtreeWidth: Math.max(size.width, blockWidth),
       subtreeHeight: size.height + (children.length ? ORG_V_GAP + maxChildHeight : 0),
       children,
@@ -211,6 +210,7 @@ export function measureSubtree(
     markerLayout: size.markerLayout,
     indicators: size.indicators,
     imageLayout: size.imageLayout,
+    numberLabel,
     subtreeWidth: size.width + (children.length ? H_GAP + maxChildWidth : 0),
     subtreeHeight: Math.max(size.height, blockHeight),
     children,
@@ -240,6 +240,7 @@ export function createLayoutNode(
     markerLayout: measured.markerLayout,
     indicators: measured.indicators,
     imageLayout: measured.imageLayout,
+    numberLabel: measured.numberLabel,
   }
 }
 
@@ -520,8 +521,14 @@ export function finishLayout(
       createConnection(byId.get(node.parentId as string) as LayoutNode, node, structure),
     )
 
-  const minX = Math.min(...nodes.map((node) => node.x), ...guides.map((line) => Math.min(line.x1, line.x2)))
-  const minY = Math.min(...nodes.map((node) => node.y), ...guides.map((line) => Math.min(line.y1, line.y2)))
+  const minX = Math.min(
+    ...nodes.map((node) => node.x),
+    ...guides.map((line) => Math.min(line.x1, line.x2)),
+  )
+  const minY = Math.min(
+    ...nodes.map((node) => node.y),
+    ...guides.map((line) => Math.min(line.y1, line.y2)),
+  )
   const maxX = Math.max(
     ...nodes.map((node) => node.x + node.width),
     ...guides.map((line) => Math.max(line.x1, line.x2)),
@@ -553,8 +560,9 @@ function layoutHorizontal(
   direction: HorizontalDirection,
   theme: MindMapTheme,
   plan: SummaryLayoutPlan,
+  numbering?: ReadonlyMap<string, string>,
 ): LayoutResult {
-  const measured = measureSubtree(doc.root, 0, 'horizontal', plan.childOrder)
+  const measured = measureSubtree(doc.root, 0, 'horizontal', plan.childOrder, numbering)
   const nodes: LayoutNode[] = []
   placeHorizontal(measured, 0, 0, 0, null, theme.rootFill, direction, theme, nodes)
   return finishLayout(nodes, doc.structure)
@@ -564,17 +572,15 @@ function layoutVertical(
   doc: MindMapSheet,
   theme: MindMapTheme,
   plan: SummaryLayoutPlan,
+  numbering?: ReadonlyMap<string, string>,
 ): LayoutResult {
-  const measured = measureSubtree(doc.root, 0, 'vertical', plan.childOrder)
+  const measured = measureSubtree(doc.root, 0, 'vertical', plan.childOrder, numbering)
   const nodes: LayoutNode[] = []
   placeVertical(measured, 0, 0, 0, null, theme.rootFill, theme, nodes)
   return finishLayout(nodes, doc.structure)
 }
 
-function measuredUnits(
-  children: MeasuredNode[],
-  blocks: string[][] | undefined,
-): MeasuredNode[][] {
+function measuredUnits(children: MeasuredNode[], blocks: string[][] | undefined): MeasuredNode[][] {
   if (!blocks?.length) return children.map((child) => [child])
 
   const byId = new Map(children.map((child) => [child.node.id, child]))
@@ -606,8 +612,7 @@ function measuredUnits(
 
 function unitHeight(unit: MeasuredNode[]): number {
   return (
-    unit.reduce((sum, child) => sum + child.subtreeHeight, 0) +
-    Math.max(0, unit.length - 1) * V_GAP
+    unit.reduce((sum, child) => sum + child.subtreeHeight, 0) + Math.max(0, unit.length - 1) * V_GAP
   )
 }
 
@@ -615,17 +620,15 @@ function layoutBoth(
   doc: MindMapSheet,
   theme: MindMapTheme,
   plan: SummaryLayoutPlan,
+  numbering?: ReadonlyMap<string, string>,
 ): LayoutResult {
-  const measured = measureSubtree(doc.root, 0, 'horizontal', plan.childOrder)
+  const measured = measureSubtree(doc.root, 0, 'horizontal', plan.childOrder, numbering)
   const rightChildren: MeasuredNode[] = []
   const leftChildren: MeasuredNode[] = []
   let rightHeight = 0
   let leftHeight = 0
 
-  const units = measuredUnits(
-    measured.children,
-    plan.blocksByParent.get(doc.root.id),
-  )
+  const units = measuredUnits(measured.children, plan.blocksByParent.get(doc.root.id))
 
   for (const unit of units) {
     const height = unitHeight(unit)
@@ -695,8 +698,9 @@ function layoutAlternating(
   theme: MindMapTheme,
   kind: 'fishbone' | 'timeline',
   plan: SummaryLayoutPlan,
+  numbering?: ReadonlyMap<string, string>,
 ): LayoutResult {
-  const measured = measureSubtree(doc.root, 0, 'horizontal', plan.childOrder)
+  const measured = measureSubtree(doc.root, 0, 'horizontal', plan.childOrder, numbering)
   const nodes: LayoutNode[] = []
   const guides: GuideLine[] = []
   const axisY = 0
@@ -777,33 +781,34 @@ export function layoutDocument(
   theme: MindMapTheme = CLASSIC_THEME,
 ): LayoutResult {
   const plan = buildSummaryLayoutPlan(doc)
+  const numbering = doc.numbering ? buildNumbering(doc.root) : undefined
   let result: LayoutResult
 
   switch (doc.structure) {
     case 'logic-left':
-      result = layoutHorizontal(doc, 'left', theme, plan)
+      result = layoutHorizontal(doc, 'left', theme, plan, numbering)
       break
     case 'logic-both':
-      result = layoutBoth(doc, theme, plan)
+      result = layoutBoth(doc, theme, plan, numbering)
       break
     case 'org-down':
-      result = layoutVertical(doc, theme, plan)
+      result = layoutVertical(doc, theme, plan, numbering)
       break
     case 'mind-map':
-      result = layoutBoth(doc, theme, plan)
+      result = layoutBoth(doc, theme, plan, numbering)
       break
     case 'fishbone':
-      result = layoutAlternating(doc, theme, 'fishbone', plan)
+      result = layoutAlternating(doc, theme, 'fishbone', plan, numbering)
       break
     case 'timeline':
-      result = layoutAlternating(doc, theme, 'timeline', plan)
+      result = layoutAlternating(doc, theme, 'timeline', plan, numbering)
       break
     case 'bracket':
-      result = layoutHorizontal(doc, 'right', theme, plan)
+      result = layoutHorizontal(doc, 'right', theme, plan, numbering)
       break
     case 'logic-right':
     default:
-      result = layoutHorizontal(doc, 'right', theme, plan)
+      result = layoutHorizontal(doc, 'right', theme, plan, numbering)
       break
   }
 
