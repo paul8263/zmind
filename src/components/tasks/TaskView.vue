@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ArrowLeft, LayoutGrid, List, Search, X } from '@lucide/vue'
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 
 import { useNodeNavigation } from '@/composables/useNodeNavigation'
 import { PRIORITY_VALUES } from '@/domain/markers/catalog'
@@ -67,13 +67,34 @@ const hasFilters = computed(
     priorityFilter.value !== 'all',
 )
 
-const groupByOptions: { value: TaskGroupBy; labelKey: string }[] = [
+const allGroupByOptions: { value: TaskGroupBy; labelKey: string }[] = [
   { value: 'canvas', labelKey: 'tasks.groupBy.canvas' },
   { value: 'branch', labelKey: 'tasks.groupBy.branch' },
   { value: 'priority', labelKey: 'tasks.groupBy.priority' },
   { value: 'status', labelKey: 'tasks.groupBy.status' },
   { value: 'none', labelKey: 'tasks.groupBy.none' },
 ]
+
+const groupByOptions = computed(() =>
+  uiStore.taskViewMode === 'board'
+    ? allGroupByOptions.filter((option) => option.value !== 'status')
+    : allGroupByOptions,
+)
+
+const activeGroupLabel = computed(() => {
+  const option = allGroupByOptions.find((item) => item.value === uiStore.taskGroupBy)
+  return option ? t(option.labelKey) : ''
+})
+
+watch(
+  () => uiStore.taskViewMode,
+  (mode) => {
+    if (mode === 'board' && uiStore.taskGroupBy === 'status') {
+      uiStore.setTaskGroupBy('none')
+    }
+  },
+  { immediate: true },
+)
 
 function onToggleDone(task: TaskItem) {
   docStore.setNodeProgress(task.sheetId, task.nodeId, task.status === 'done' ? '0' : '100')
@@ -201,6 +222,14 @@ function onGroupByChange(event: Event) {
               </option>
             </select>
           </label>
+
+          <span
+            v-if="uiStore.taskViewMode === 'board' && uiStore.taskGroupBy !== 'none'"
+            class="hidden rounded-full bg-sky-500/10 px-2 py-0.5 text-[10px] text-sky-700 lg:inline dark:text-sky-300"
+            data-task-board-grouping
+          >
+            {{ t('tasks.currentGrouping', { group: activeGroupLabel }) }}
+          </span>
 
           <span
             v-if="uiStore.taskViewMode === 'board'"

@@ -92,3 +92,31 @@ test('opens the task view from the marker panel', async ({ page }) => {
 
   await expect(page.locator('[data-task-view]')).toBeVisible()
 })
+
+test('groups board columns by priority and hides the status grouping option', async ({ page }) => {
+  const nodes = page.locator('[data-node-id][data-depth="2"]')
+
+  await nodes.nth(0).click()
+  await page.locator('[data-toggle-inspector]').click()
+  await page.locator('[data-inspector-tab="markers"]').click()
+  await page.locator('[data-marker-option="priority|red|1"]').click()
+
+  await nodes.nth(1).click()
+  await page.locator('[data-marker-option="priority|orange|2"]').click()
+
+  await page.locator('[data-toggle-tasks]').click()
+  await page.locator('[data-task-view-board]').click()
+
+  await expect(page.locator('[data-task-group-by] option[value="status"]')).toHaveCount(0)
+
+  await page.locator('[data-task-group-by]').selectOption('priority')
+
+  await expect(page.locator('[data-task-board-grouping]')).toContainText('按优先级')
+  await expect(page.locator('[data-task-board-group-header]')).toHaveCount(2)
+  await expect(
+    page.locator('[data-task-board-group-header]').filter({ hasText: 'P1' }),
+  ).toHaveCount(1)
+  await expect(
+    page.locator('[data-task-board-group-header]').filter({ hasText: 'P2' }),
+  ).toHaveCount(1)
+})

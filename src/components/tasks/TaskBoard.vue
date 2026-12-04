@@ -37,10 +37,14 @@ const dragOverStatus = computed(() => (drag.value?.active ? drag.value.overStatu
 const statuses: TaskStatus[] = ['todo', 'doing', 'done']
 
 const boardGroupBy = computed<TaskGroupBy>(() =>
-  props.groupBy === 'canvas' || props.groupBy === 'branch' ? props.groupBy : 'none',
+  props.groupBy === 'canvas' || props.groupBy === 'branch' || props.groupBy === 'priority'
+    ? props.groupBy
+    : 'none',
 )
 
-const showGroupHeaders = computed(() => props.groupBy === 'canvas' || props.groupBy === 'branch')
+const showGroupHeaders = computed(
+  () => props.groupBy === 'canvas' || props.groupBy === 'branch' || props.groupBy === 'priority',
+)
 
 function tasksFor(status: TaskStatus): TaskItem[] {
   return props.tasks.filter((task) => task.status === status)
@@ -72,6 +76,11 @@ function onSetPriority(task: TaskItem, value: string | null) {
 }
 
 function groupLabel(group: TaskGroup): string {
+  if (group.priority !== undefined) {
+    return group.priority === null
+      ? t('tasks.priority.none')
+      : t('tasks.priorityValue', { value: group.priority })
+  }
   if (group.branchTitle !== undefined) return group.branchTitle || t('tasks.centralTopic')
   return group.sheetTitle || group.label
 }
@@ -175,7 +184,11 @@ onBeforeUnmount(stopDragging)
       <div class="min-h-0 flex-1 space-y-2 overflow-y-auto p-2">
         <template v-if="showGroupHeaders">
           <div v-for="group in groupsFor(status)" :key="group.key" class="space-y-2">
-            <div class="flex items-center gap-2 px-0.5">
+            <div
+              v-if="groupsFor(status).length > 1"
+              class="sticky top-0 z-10 -mx-2 flex items-center gap-2 bg-muted/90 px-2 py-1 backdrop-blur-sm"
+              data-task-board-group-header
+            >
               <span class="min-w-0 truncate text-[10px] font-medium text-muted-foreground">
                 {{ groupLabel(group) }}
               </span>

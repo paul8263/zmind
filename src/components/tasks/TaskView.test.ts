@@ -108,6 +108,28 @@ describe('TaskView', () => {
     expect(wrapper.findAll('[data-task-row]')).toHaveLength(0)
   })
 
+  it('drops status grouping when switching to the board', async () => {
+    const uiStore = useUiStore()
+    uiStore.setTaskGroupBy('status')
+    const { wrapper } = mountView()
+
+    expect(wrapper.find('[data-task-group-by] option[value="status"]').exists()).toBe(true)
+
+    await wrapper.find('[data-task-view-board]').trigger('click')
+
+    expect(uiStore.taskGroupBy).toBe('none')
+    expect(wrapper.find('[data-task-group-by] option[value="status"]').exists()).toBe(false)
+    expect(wrapper.find('[data-task-board-grouping]').exists()).toBe(false)
+  })
+
+  it('shows the active grouping in board mode', async () => {
+    const { wrapper } = mountView()
+
+    await wrapper.find('[data-task-view-board]').trigger('click')
+
+    expect(wrapper.find('[data-task-board-grouping]').exists()).toBe(true)
+  })
+
   it('jumps to the task sheet and closes the view', async () => {
     const { wrapper, docStore, second, task2 } = mountView()
     const uiStore = useUiStore()
