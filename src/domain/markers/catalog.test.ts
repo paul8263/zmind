@@ -47,9 +47,9 @@ describe('marker catalog', () => {
       ['2', 'orange'],
       ['3', 'yellow'],
       ['4', 'green'],
-      ['5', 'cyan'],
-      ['6', 'blue'],
-      ['7', 'purple'],
+      ['5', 'blue'],
+      ['6', 'purple'],
+      ['7', 'gray'],
     ])
   })
 

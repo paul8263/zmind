@@ -52,9 +52,9 @@ describe('MarkerPanel', () => {
       'priority|orange|2',
       'priority|yellow|3',
       'priority|green|4',
-      'priority|cyan|5',
-      'priority|blue|6',
-      'priority|purple|7',
+      'priority|blue|5',
+      'priority|purple|6',
+      'priority|gray|7',
     ])
   })
 

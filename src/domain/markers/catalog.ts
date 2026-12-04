@@ -60,15 +60,7 @@ export const MARKER_TYPE_ORDER: Record<MarkerType, number> = {
 
 export const PRIORITY_VALUES = ['1', '2', '3', '4', '5', '6', '7'] as const
 
-export const PRIORITY_COLORS: MarkerColor[] = [
-  'red',
-  'orange',
-  'yellow',
-  'green',
-  'cyan',
-  'blue',
-  'purple',
-]
+export const PRIORITY_COLORS: MarkerColor[] = MARKER_COLORS.map((color) => color.value)
 
 export function priorityColor(value: string | undefined): MarkerColor {
   const index = PRIORITY_VALUES.indexOf((value ?? '1') as (typeof PRIORITY_VALUES)[number])
