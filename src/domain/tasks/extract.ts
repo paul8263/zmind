@@ -47,6 +47,7 @@ export function collectTasks(workbook: MindMapWorkbook): TaskItem[] {
           sheetTitle: sheet.title,
           nodeId: node.id,
           title: node.title,
+          markers: node.markers ? [...node.markers] : [],
           priority: priorityValue(priorityMarker),
           priorityColor: priorityMarker ? priorityColor(priorityMarker.value) : null,
           progress,

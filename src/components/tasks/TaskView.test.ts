@@ -16,6 +16,7 @@ function buildWorkbook() {
   task.markers = [
     { type: 'priority', color: 'red', value: '1' },
     { type: 'progress', value: '50' },
+    { type: 'flag', color: 'red' },
   ]
   branch.children.push(task)
   first.root.children.push(branch)
@@ -56,7 +57,7 @@ describe('TaskView', () => {
   }
 
   it('renders tasks grouped by canvas and branch', () => {
-    const { wrapper, first, second } = mountView()
+    const { wrapper, first, second, task } = mountView()
 
     expect(wrapper.findAll('[data-task-row]')).toHaveLength(2)
     expect(wrapper.find(`[data-task-group="canvas:${first.id}"]`).exists()).toBe(true)
@@ -64,6 +65,9 @@ describe('TaskView', () => {
     expect(
       wrapper.find(`[data-task-group="${first.id}:${first.root.children[0].id}"]`).exists(),
     ).toBe(true)
+
+    const row = wrapper.find(`[data-task-row="${first.id}:${task.id}"]`)
+    expect(row.find('[data-task-markers] [data-marker-icon]').exists()).toBe(true)
   })
 
   it('toggles a task to done from the list', async () => {
@@ -85,6 +89,8 @@ describe('TaskView', () => {
     expect(wrapper.findAll('[data-task-column]')).toHaveLength(3)
 
     const card = wrapper.find(`[data-task-card="${first.id}:${task.id}"]`)
+    expect(card.find('[data-task-markers] [data-marker-icon]').exists()).toBe(true)
+
     await card.find('[data-task-status-select]').setValue('done')
 
     expect(findNode(docStore.doc.root, task.id)?.markers).toContainEqual({

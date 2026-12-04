@@ -19,7 +19,10 @@ function workbookWithTasks() {
 
   const branchB = createTopic('分支 B')
   const taskB1 = createTopic('任务 B1')
-  taskB1.markers = [{ type: 'priority', color: 'blue', value: '2' }]
+  taskB1.markers = [
+    { type: 'priority', color: 'blue', value: '2' },
+    { type: 'flag', color: 'red' },
+  ]
   branchB.children.push(taskB1)
 
   first.root.markers = [{ type: 'progress', value: '17' }]
@@ -86,6 +89,10 @@ describe('task extraction', () => {
       progress: null,
       status: 'todo',
       branchTitle: '分支 B',
+      markers: [
+        { type: 'priority', color: 'blue', value: '2' },
+        { type: 'flag', color: 'red' },
+      ],
     })
 
     const rootTask = tasks.find((task) => task.title === '根主题')

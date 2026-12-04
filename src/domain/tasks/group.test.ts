@@ -10,6 +10,7 @@ function task(overrides: Partial<TaskItem> & { key: string }): TaskItem {
     sheetTitle: '画布 1',
     nodeId: overrides.key,
     title: overrides.key,
+    markers: [],
     priority: null,
     priorityColor: null,
     progress: null,

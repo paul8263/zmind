@@ -8,6 +8,8 @@ import type { Marker } from '@/domain/model/types'
 import type { TaskItem } from '@/domain/tasks/types'
 import { useI18n } from '@/i18n'
 
+import TaskMarkers from './TaskMarkers.vue'
+
 const props = defineProps<{
   task: TaskItem
   showCanvas: boolean
@@ -74,6 +76,7 @@ function onProgressChange(event: Event) {
 
     <div class="flex min-w-0 flex-1 items-center gap-2">
       <MarkerIcon v-if="priorityMarker" :marker="priorityMarker" :size="14" />
+      <TaskMarkers :markers="task.markers" class="shrink-0" />
 
       <select
         class="h-6 w-20 shrink-0 cursor-pointer rounded border border-border bg-background px-1 text-[11px] text-foreground outline-none hover:bg-accent focus:ring-2 focus:ring-sky-200 dark:focus:ring-sky-800"

@@ -8,6 +8,8 @@ import type { Marker } from '@/domain/model/types'
 import type { TaskItem, TaskStatus } from '@/domain/tasks/types'
 import { useI18n } from '@/i18n'
 
+import TaskMarkers from './TaskMarkers.vue'
+
 const props = defineProps<{
   task: TaskItem
 }>()
@@ -106,6 +108,8 @@ function onCardPointerDown(event: PointerEvent) {
         <p class="mt-1 truncate text-[10px] text-muted-foreground" :title="location">
           {{ location }}
         </p>
+
+        <TaskMarkers :markers="task.markers" class="mt-1" />
       </div>
 
       <button

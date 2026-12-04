@@ -1,4 +1,4 @@
-import type { MarkerColor } from '@/domain/model/types'
+import type { Marker, MarkerColor } from '@/domain/model/types'
 
 export type TaskStatus = 'todo' | 'doing' | 'done'
 
@@ -10,6 +10,7 @@ export interface TaskItem {
   sheetTitle: string
   nodeId: string
   title: string
+  markers: Marker[]
   priority: number | null
   priorityColor: MarkerColor | null
   progress: number | null

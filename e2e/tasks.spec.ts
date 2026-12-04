@@ -20,6 +20,7 @@ test('aggregates priority and progress markers into a task view', async ({ page 
   const panel = page.locator('[data-marker-panel]')
   await panel.locator('[data-marker-option="priority|red|1"]').click()
   await panel.locator('[data-marker-option="progress||50"]').click()
+  await panel.locator('[data-marker-option="star|red|"]').click()
 
   await page.locator('[data-toggle-tasks]').click()
 
@@ -27,12 +28,16 @@ test('aggregates priority and progress markers into a task view', async ({ page 
   await expect(page.locator('[data-task-row]')).toHaveCount(1)
 
   const row = page.locator('[data-task-row]').first()
+  await expect(row.locator('[data-task-markers] [data-marker-icon]')).toHaveCount(1)
   await row.locator('[data-task-done]').check()
   await expect(row.locator('[data-task-progress]')).toHaveValue('100')
 
   await page.locator('[data-task-view-board]').click()
   await expect(page.locator('[data-task-column]')).toHaveCount(3)
   await expect(page.locator('[data-task-column="done"] [data-task-card]')).toHaveCount(1)
+  await expect(
+    page.locator('[data-task-column="done"] [data-task-card] [data-task-markers]'),
+  ).toBeVisible()
 
   await page.locator('[data-task-column="done"] [data-task-title]').click()
   await expect(page.locator('[data-task-view]')).toHaveCount(0)
