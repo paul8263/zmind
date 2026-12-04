@@ -623,6 +623,28 @@ test('adds markers in front of the topic text from vertical sections', async ({ 
   expect(markerBox?.x).toBeLessThan(textBox?.x ?? 0)
 })
 
+test('picks a symbol first and then its color', async ({ page }) => {
+  await page.locator('[data-toggle-inspector]').click()
+  await page.locator('[data-inspector-tab="markers"]').click()
+
+  const panel = page.locator('[data-marker-panel]')
+  const node = page.locator('[data-node-id][data-depth="2"]').first()
+  await node.click()
+
+  await expect(panel.locator('[data-marker-symbol]')).toHaveCount(11)
+  await expect(panel.locator('[data-marker-symbol-color]')).toHaveCount(7)
+
+  await panel.locator('[data-marker-symbol="lightbulb"]').click()
+  await expect(node.locator('[data-node-markers] [data-marker-icon]')).toHaveCount(1)
+
+  await panel.locator('[data-marker-symbol-color="green"]').click()
+  await expect(panel.locator('[data-marker-selected]')).toContainText('绿色灯泡')
+  await expect(panel.locator('[data-marker-symbol-color="green"]')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+})
+
 test('previews the drop position and reflows nodes while dragging', async ({ page }) => {
   const nodes = page.locator('[data-node-id][data-depth="2"]')
   const source = nodes.nth(0)

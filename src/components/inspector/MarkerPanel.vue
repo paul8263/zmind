@@ -1,11 +1,17 @@
 <script setup lang="ts">
 import { X } from '@lucide/vue'
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import MarkerIcon from '@/components/markers/MarkerIcon.vue'
-import { MARKER_TYPES, markerKey, markersForType } from '@/domain/markers/catalog'
+import {
+  MARKER_COLORS,
+  MARKER_TYPES,
+  SYMBOL_VALUES,
+  markerKey,
+  markersForType,
+} from '@/domain/markers/catalog'
 import { markerLabel } from '@/domain/markers/labels'
-import type { Marker, MarkerType } from '@/domain/model/types'
+import type { Marker, MarkerColor, MarkerSymbol, MarkerType } from '@/domain/model/types'
 import { useI18n } from '@/i18n'
 import { useDocumentStore } from '@/stores/document'
 
@@ -14,6 +20,33 @@ const { t } = useI18n()
 
 const selected = computed(() => docStore.selectedNode)
 const selectedMarkers = computed(() => selected.value?.markers ?? [])
+const selectedSymbol = ref<MarkerSymbol>('heart')
+const selectedColor = ref<MarkerColor>('blue')
+
+const activeSymbol = computed(() =>
+  selectedMarkers.value.find((marker) => marker.type === 'symbol'),
+)
+
+watch(
+  activeSymbol,
+  (marker) => {
+    if (marker?.value) selectedSymbol.value = marker.value as MarkerSymbol
+    if (marker?.color) selectedColor.value = marker.color
+  },
+  { immediate: true },
+)
+
+function applySymbol(value: MarkerSymbol) {
+  selectedSymbol.value = value
+  toggle({ type: 'symbol', color: selectedColor.value, value })
+}
+
+function applySymbolColor(color: MarkerColor) {
+  if (activeSymbol.value?.color === color) return
+
+  selectedColor.value = color
+  toggle({ type: 'symbol', color, value: selectedSymbol.value })
+}
 
 function optionsFor(type: MarkerType): Marker[] {
   return markersForType(type)
@@ -72,7 +105,61 @@ function label(marker: Marker): string {
         <h3 class="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
           {{ t(`markers.category.${type}`) }}
         </h3>
-        <div class="grid grid-cols-7 gap-1">
+        <template v-if="type === 'symbol'">
+          <div class="grid grid-cols-7 gap-1" data-marker-symbols>
+            <button
+              v-for="value in SYMBOL_VALUES"
+              :key="value"
+              type="button"
+              class="flex size-8 items-center justify-center rounded-md border transition-colors"
+              :class="
+                activeSymbol?.value === value
+                  ? 'border-sky-400 bg-sky-50 dark:bg-sky-500/20'
+                  : 'border-transparent hover:bg-accent'
+              "
+              :title="label({ type: 'symbol', color: selectedColor, value })"
+              :aria-label="label({ type: 'symbol', color: selectedColor, value })"
+              :aria-pressed="activeSymbol?.value === value"
+              :data-marker-symbol="value"
+              :data-marker-color-preview="selectedColor"
+              @click="applySymbol(value)"
+            >
+              <MarkerIcon :marker="{ type: 'symbol', color: selectedColor, value }" :size="20" />
+            </button>
+          </div>
+
+          <div class="space-y-1 pt-1">
+            <span class="block text-[10px] text-muted-foreground">
+              {{ t('markers.colorLabel') }}
+            </span>
+            <div class="grid grid-cols-7 gap-1" data-marker-symbol-colors>
+              <button
+                v-for="color in MARKER_COLORS"
+                :key="color.value"
+                type="button"
+                class="flex size-8 items-center justify-center rounded-md border transition-colors"
+                :class="
+                  activeSymbol?.color === color.value
+                    ? 'border-sky-400 bg-sky-50 dark:bg-sky-500/20'
+                    : 'border-transparent hover:bg-accent'
+                "
+                :title="label({ type: 'symbol', color: color.value, value: selectedSymbol })"
+                :aria-label="label({ type: 'symbol', color: color.value, value: selectedSymbol })"
+                :aria-pressed="activeSymbol?.color === color.value"
+                :data-marker-symbol-color="color.value"
+                :data-marker-symbol-preview="selectedSymbol"
+                @click="applySymbolColor(color.value)"
+              >
+                <MarkerIcon
+                  :marker="{ type: 'symbol', color: color.value, value: selectedSymbol }"
+                  :size="20"
+                />
+              </button>
+            </div>
+          </div>
+        </template>
+
+        <div v-else class="grid grid-cols-7 gap-1">
           <button
             v-for="marker in optionsFor(type)"
             :key="markerKey(marker)"

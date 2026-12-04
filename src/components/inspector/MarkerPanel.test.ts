@@ -58,6 +58,52 @@ describe('MarkerPanel', () => {
     ])
   })
 
+  it('selects a symbol first and then its color', async () => {
+    const { store, wrapper } = mountPanel()
+
+    expect(wrapper.findAll('[data-marker-symbol]')).toHaveLength(11)
+    expect(wrapper.findAll('[data-marker-symbol-color]')).toHaveLength(7)
+    expect(
+      wrapper.find('[data-marker-symbol="lightbulb"]').attributes('data-marker-color-preview'),
+    ).toBe('blue')
+    expect(
+      wrapper.find('[data-marker-symbol-color="green"]').attributes('data-marker-symbol-preview'),
+    ).toBe('heart')
+
+    await wrapper.find('[data-marker-symbol="lightbulb"]').trigger('click')
+    expect(store.selectedNode?.markers).toEqual([
+      { type: 'symbol', color: 'blue', value: 'lightbulb' },
+    ])
+    expect(
+      wrapper.find('[data-marker-symbol-color="green"]').attributes('data-marker-symbol-preview'),
+    ).toBe('lightbulb')
+
+    await wrapper.find('[data-marker-symbol-color="green"]').trigger('click')
+    expect(store.selectedNode?.markers).toEqual([
+      { type: 'symbol', color: 'green', value: 'lightbulb' },
+    ])
+    expect(
+      wrapper.find('[data-marker-symbol="lightbulb"]').attributes('data-marker-color-preview'),
+    ).toBe('green')
+
+    await wrapper.find('[data-marker-symbol-color="green"]').trigger('click')
+    expect(store.selectedNode?.markers).toEqual([
+      { type: 'symbol', color: 'green', value: 'lightbulb' },
+    ])
+  })
+
+  it('reflects an existing symbol marker in the symbol and color rows', async () => {
+    const { store, wrapper } = mountPanel()
+    store.toggleMarker(store.doc.root.id, { type: 'symbol', color: 'green', value: 'pin' })
+
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.find('[data-marker-symbol="pin"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.find('[data-marker-symbol-color="green"]').attributes('aria-pressed')).toBe(
+      'true',
+    )
+  })
+
   it('toggles a marker variant on click', async () => {
     const { store, wrapper } = mountPanel()
     const redStar = wrapper.find('[data-marker-option="star|red|"]')
