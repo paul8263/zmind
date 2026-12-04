@@ -10,6 +10,26 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/')
 })
 
+test('suppresses the native context menu on blank chrome but keeps it in inputs', async ({
+  page,
+}) => {
+  async function isCanceled(locator: import('@playwright/test').Locator) {
+    return locator.evaluate(
+      (element) =>
+        !element.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })),
+    )
+  }
+
+  await expect.poll(() => isCanceled(page.locator('header'))).toBe(true)
+  await expect.poll(() => isCanceled(page.locator('[data-sheet-bar]'))).toBe(true)
+
+  await page.locator('[data-toggle-inspector]').click()
+  await expect.poll(() => isCanceled(page.locator('[data-inspector-panel]'))).toBe(true)
+
+  await page.locator('[data-sheet-tab]').first().dblclick()
+  await expect.poll(() => isCanceled(page.locator('[data-sheet-rename]'))).toBe(false)
+})
+
 test('creates and edits a topic on the canvas', async ({ page }) => {
   const canvas = page.locator('[data-mindmap-canvas]')
   await expect(canvas).toBeVisible()

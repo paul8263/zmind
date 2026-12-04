@@ -38,6 +38,7 @@ import type { Structure } from '@/domain/model/types'
 import { useI18n } from '@/i18n'
 import { readClipboardText } from '@/lib/clipboard'
 import { runCommand } from '@/lib/commandBus'
+import { shouldSuppressContextMenu } from '@/lib/contextMenu'
 import { isDesktop, setMenuLocale } from '@/lib/fileBridge'
 import { useDocumentStore } from '@/stores/document'
 import { useExportStore } from '@/stores/export'
@@ -241,6 +242,10 @@ function isTextEditingTarget(target: EventTarget | null) {
   )
 }
 
+function onWindowContextMenu(event: MouseEvent) {
+  if (shouldSuppressContextMenu(event)) event.preventDefault()
+}
+
 function onWindowKeyDown(event: KeyboardEvent) {
   if (event.key === 'Escape' && recentOpen.value) {
     recentOpen.value = false
@@ -337,6 +342,7 @@ async function showWindow() {
 
 onMounted(async () => {
   window.addEventListener('keydown', onWindowKeyDown)
+  window.addEventListener('contextmenu', onWindowContextMenu)
   void imageDrop.start()
 
   if (isDesktop()) {
@@ -379,6 +385,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onWindowKeyDown)
+  window.removeEventListener('contextmenu', onWindowContextMenu)
   windowState.stop()
   imageDrop.stop()
   if (showFallbackTimer) {
