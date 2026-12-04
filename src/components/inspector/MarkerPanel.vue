@@ -120,15 +120,6 @@ function openTaskView() {
     </p>
 
     <template v-else>
-      <div class="flex items-center justify-between gap-2">
-        <p class="min-w-0 truncate text-xs font-medium">
-          {{ selected.title || t('topic.untitled') }}
-        </p>
-        <span class="shrink-0 text-[10px] text-muted-foreground">
-          {{ selectedMarkers.length }}
-        </span>
-      </div>
-
       <section
         class="space-y-3 rounded-lg border border-sky-200 bg-sky-50/60 p-2.5 dark:border-sky-900/60 dark:bg-sky-950/30"
         data-marker-task-attributes
