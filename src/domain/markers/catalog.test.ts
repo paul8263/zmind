@@ -6,6 +6,7 @@ import {
   MARKER_COLORS,
   MARKER_TYPES,
   PROGRESS_VALUES,
+  SYMBOL_VALUES,
   markerKey,
   markerVisual,
   markersForType,
@@ -26,7 +27,18 @@ describe('marker catalog', () => {
     expect(markersForType('flag')).toHaveLength(7)
     expect(markersForType('star')).toHaveLength(7)
     expect(markersForType('portrait')).toHaveLength(7)
-    expect(markersForType('symbol')).toHaveLength(63)
+    expect(markersForType('symbol')).toHaveLength(77)
+  })
+
+  it('includes pin and lightbulb symbols', () => {
+    expect(SYMBOL_VALUES).toContain('pin')
+    expect(SYMBOL_VALUES).toContain('lightbulb')
+    expect(
+      markerVisual({ type: 'symbol', color: 'red', value: 'pin' }).glyphs.length,
+    ).toBeGreaterThan(0)
+    expect(
+      markerVisual({ type: 'symbol', color: 'blue', value: 'lightbulb' }).glyphs.length,
+    ).toBeGreaterThan(0)
   })
 
   it('uses a fixed color for each priority level', () => {

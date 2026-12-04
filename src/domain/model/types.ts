@@ -40,6 +40,8 @@ export type MarkerSymbol =
   | 'thumb-down'
   | 'bolt'
   | 'hourglass'
+  | 'pin'
+  | 'lightbulb'
   | 'check'
   | 'cross'
   | 'question'

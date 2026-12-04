@@ -93,6 +93,8 @@ export const SYMBOL_VALUES: MarkerSymbol[] = [
   'thumb-down',
   'bolt',
   'hourglass',
+  'pin',
+  'lightbulb',
   'check',
   'cross',
   'question',
@@ -105,6 +107,8 @@ export const SYMBOL_LABEL_KEYS: Record<MarkerSymbol, string> = {
   'thumb-down': 'markers.symbol.thumbDown',
   bolt: 'markers.symbol.bolt',
   hourglass: 'markers.symbol.hourglass',
+  pin: 'markers.symbol.pin',
+  lightbulb: 'markers.symbol.lightbulb',
   check: 'markers.symbol.check',
   cross: 'markers.symbol.cross',
   question: 'markers.symbol.question',
@@ -312,6 +316,27 @@ function glyphsFor(marker: Marker): GlyphPrimitive[] {
         stroke: '#ffffff',
         strokeWidth: 1.4,
       },
+    ]
+  }
+
+  if (symbol === 'pin') {
+    return [
+      { kind: 'circle', cx: 8, cy: 4.4, r: 2.5, fill: '#ffffff' },
+      { kind: 'path', d: 'M5.9 6.7h4.2l-.8 3.1H6.7z', fill: '#ffffff' },
+      { kind: 'path', d: 'M8 9.8v3.6', stroke: '#ffffff', strokeWidth: 1.4 },
+    ]
+  }
+
+  if (symbol === 'lightbulb') {
+    return [
+      {
+        kind: 'path',
+        d: 'M8 2.2a4 4 0 0 0-2.5 7.1c.4.3.6.7.7 1.2h3.6c.1-.5.3-.9.7-1.2A4 4 0 0 0 8 2.2z',
+        fill: '#ffffff',
+      },
+      { kind: 'path', d: 'M6.7 11.4h2.6', stroke: '#ffffff', strokeWidth: 1.2 },
+      { kind: 'path', d: 'M7 12.7h2', stroke: '#ffffff', strokeWidth: 1.2 },
+      { kind: 'path', d: 'M7.5 14h1', stroke: '#ffffff', strokeWidth: 1.2 },
     ]
   }
 
