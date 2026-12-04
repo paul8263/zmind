@@ -491,6 +491,7 @@ const zh = {
   'tasks.setStatus': '设置状态',
   'tasks.columnCount': '{count} 项',
   'tasks.columnEmpty': '暂无任务',
+  'tasks.drag': '拖动任务',
   'tasks.dragHint': '拖动卡片可更改状态',
   'tasks.canvasCount': '{count} 个画布',
 }
@@ -992,6 +993,7 @@ const en: Record<keyof typeof zh, string> = {
   'tasks.setStatus': 'Set status',
   'tasks.columnCount': '{count} items',
   'tasks.columnEmpty': 'No tasks',
+  'tasks.drag': 'Drag task',
   'tasks.dragHint': 'Drag a card to change its status',
   'tasks.canvasCount': '{count} canvases',
 }

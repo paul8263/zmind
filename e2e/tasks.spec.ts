@@ -53,8 +53,24 @@ test('moves a task between board columns by dragging', async ({ page }) => {
   const todoCard = page.locator('[data-task-column="todo"] [data-task-card]')
   await expect(todoCard).toHaveCount(1)
 
-  await todoCard.dragTo(page.locator('[data-task-column="doing"]'))
+  const handle = page.locator('[data-task-column="todo"] [data-task-drag-handle]').first()
+  const target = page.locator('[data-task-column="doing"]')
+  const handleBox = await handle.boundingBox()
+  const targetBox = await target.boundingBox()
+  if (!handleBox || !targetBox) throw new Error('missing drag bounds')
 
+  await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(targetBox.x + targetBox.width / 2, targetBox.y + targetBox.height / 2, {
+    steps: 12,
+  })
+
+  await expect(page.locator('[data-task-drag-ghost]')).toBeVisible()
+  await expect(target).toHaveClass(/ring-2/)
+
+  await page.mouse.up()
+
+  await expect(page.locator('[data-task-drag-ghost]')).toHaveCount(0)
   await expect(page.locator('[data-task-column="doing"] [data-task-card]')).toHaveCount(1)
   await expect(page.locator('[data-task-column="todo"] [data-task-card]')).toHaveCount(0)
 })

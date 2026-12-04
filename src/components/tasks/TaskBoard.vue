@@ -1,11 +1,21 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 
 import { buildTaskGroups } from '@/domain/tasks/group'
 import type { TaskGroup, TaskGroupBy, TaskItem, TaskStatus } from '@/domain/tasks/types'
 import { useI18n } from '@/i18n'
 
 import TaskCard from './TaskCard.vue'
+
+interface BoardDragState {
+  task: TaskItem
+  startX: number
+  startY: number
+  x: number
+  y: number
+  active: boolean
+  overStatus: TaskStatus | null
+}
 
 const props = defineProps<{
   tasks: TaskItem[]
@@ -20,8 +30,9 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const dragOverStatus = ref<TaskStatus | null>(null)
-const draggingKey = ref<string | null>(null)
+const drag = ref<BoardDragState | null>(null)
+const draggingKey = computed(() => (drag.value?.active ? drag.value.task.key : null))
+const dragOverStatus = computed(() => (drag.value?.active ? drag.value.overStatus : null))
 
 const statuses: TaskStatus[] = ['todo', 'doing', 'done']
 
@@ -65,42 +76,94 @@ function groupLabel(group: TaskGroup): string {
   return group.sheetTitle || group.label
 }
 
-function onDragOver(status: TaskStatus) {
-  dragOverStatus.value = status
+function columnAt(x: number, y: number): TaskStatus | null {
+  const element = document.elementFromPoint(x, y)
+  const column = element?.closest<HTMLElement>('[data-task-column]')
+  const status = column?.dataset.taskColumn
+
+  return status === 'todo' || status === 'doing' || status === 'done' ? status : null
 }
 
-function onDragLeave(status: TaskStatus) {
-  if (dragOverStatus.value === status) dragOverStatus.value = null
+function onCardDragStart(task: TaskItem, event: PointerEvent) {
+  if (event.button !== 0) return
+
+  stopDragging()
+  drag.value = {
+    task,
+    startX: event.clientX,
+    startY: event.clientY,
+    x: event.clientX,
+    y: event.clientY,
+    active: false,
+    overStatus: null,
+  }
+
+  window.addEventListener('pointermove', onPointerMove, { passive: false })
+  window.addEventListener('pointerup', onPointerUp)
+  window.addEventListener('pointercancel', stopDragging)
+  window.addEventListener('keydown', onDragKeyDown)
+  window.addEventListener('blur', stopDragging)
 }
 
-function onDrop(status: TaskStatus, event: DragEvent) {
-  dragOverStatus.value = null
-  draggingKey.value = null
+function onPointerMove(event: PointerEvent) {
+  const state = drag.value
+  if (!state) return
 
-  const key = event.dataTransfer?.getData('text/plain')
-  const task = props.tasks.find((item) => item.key === key)
-  if (!task) return
+  if (!state.active) {
+    const distance = Math.hypot(event.clientX - state.startX, event.clientY - state.startY)
+    if (distance < 4) return
+    state.active = true
+  }
 
-  emit('set-progress', task, progressForStatus(task, status))
+  event.preventDefault()
+  state.x = event.clientX
+  state.y = event.clientY
+  state.overStatus = columnAt(event.clientX, event.clientY)
 }
 
-function onDragEnd() {
-  dragOverStatus.value = null
-  draggingKey.value = null
+function onPointerUp() {
+  const state = drag.value
+  if (!state) return
+
+  if (state.active && state.overStatus) {
+    const task = props.tasks.find((item) => item.key === state.task.key) ?? state.task
+    emit('set-progress', task, progressForStatus(task, state.overStatus))
+  }
+
+  stopDragging()
 }
+
+function onDragKeyDown(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || !drag.value) return
+
+  event.preventDefault()
+  stopDragging()
+}
+
+function stopDragging() {
+  drag.value = null
+  window.removeEventListener('pointermove', onPointerMove)
+  window.removeEventListener('pointerup', onPointerUp)
+  window.removeEventListener('pointercancel', stopDragging)
+  window.removeEventListener('keydown', onDragKeyDown)
+  window.removeEventListener('blur', stopDragging)
+}
+
+onBeforeUnmount(stopDragging)
 </script>
 
 <template>
-  <div class="flex min-h-0 flex-1 gap-3 overflow-x-auto p-3" data-task-board @dragend="onDragEnd">
+  <div
+    class="flex min-h-0 flex-1 gap-3 overflow-x-auto p-3"
+    :class="{ 'cursor-grabbing select-none': drag?.active }"
+    data-task-board
+  >
     <section
       v-for="status in statuses"
       :key="status"
       class="flex min-h-0 w-72 shrink-0 flex-col rounded-lg border border-border bg-muted/30"
       :class="dragOverStatus === status ? 'ring-2 ring-sky-400' : ''"
       :data-task-column="status"
-      @dragover.prevent="onDragOver(status)"
-      @dragleave="onDragLeave(status)"
-      @drop.prevent="onDrop(status, $event)"
     >
       <header class="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
         <h3 class="text-xs font-semibold">{{ t(`tasks.status.${status}`) }}</h3>
@@ -137,7 +200,7 @@ function onDragEnd() {
               @set-priority="onSetPriority"
               @set-status="onSetStatus"
               @jump="emit('jump', $event)"
-              @drag-start="draggingKey = $event.key"
+              @drag-start="onCardDragStart"
             />
           </div>
         </template>
@@ -153,7 +216,7 @@ function onDragEnd() {
             @set-priority="onSetPriority"
             @set-status="onSetStatus"
             @jump="emit('jump', $event)"
-            @drag-start="draggingKey = $event.key"
+            @drag-start="onCardDragStart"
           />
         </template>
 
@@ -166,5 +229,17 @@ function onDragEnd() {
         </p>
       </div>
     </section>
+
+    <div
+      v-if="drag?.active"
+      class="pointer-events-none fixed z-50 w-64 rounded-lg border border-sky-400 bg-card p-2.5 text-card-foreground opacity-90 shadow-2xl"
+      :style="{ left: `${drag.x + 12}px`, top: `${drag.y + 12}px` }"
+      data-task-drag-ghost
+    >
+      <p class="truncate text-xs font-medium">{{ drag.task.title || t('topic.untitled') }}</p>
+      <p class="mt-1 truncate text-[10px] text-muted-foreground">
+        {{ t(`tasks.status.${drag.overStatus ?? drag.task.status}`) }}
+      </p>
+    </div>
   </div>
 </template>

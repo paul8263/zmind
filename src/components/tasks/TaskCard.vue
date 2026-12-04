@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { GripVertical } from '@lucide/vue'
 import { computed } from 'vue'
 
 import MarkerIcon from '@/components/markers/MarkerIcon.vue'
@@ -17,7 +18,7 @@ const emit = defineEmits<{
   'set-priority': [task: TaskItem, value: string | null]
   'set-status': [task: TaskItem, value: TaskStatus]
   jump: [task: TaskItem]
-  'drag-start': [task: TaskItem]
+  'drag-start': [task: TaskItem, event: PointerEvent]
 }>()
 
 const { t } = useI18n()
@@ -58,22 +59,28 @@ function onStatusChange(event: Event) {
   emit('set-status', props.task, (event.target as HTMLSelectElement).value as TaskStatus)
 }
 
-function onDragStart(event: DragEvent) {
-  if (!event.dataTransfer) return
+function onDragHandlePointerDown(event: PointerEvent) {
+  if (event.button !== 0) return
+  emit('drag-start', props.task, event)
+}
 
-  event.dataTransfer.effectAllowed = 'move'
-  event.dataTransfer.setData('text/plain', props.task.key)
-  emit('drag-start', props.task)
+function onCardPointerDown(event: PointerEvent) {
+  if (event.button !== 0) return
+
+  const target = event.target
+  if (target instanceof HTMLElement && target.closest('button, input, select, textarea, a')) return
+
+  event.preventDefault()
+  emit('drag-start', props.task, event)
 }
 </script>
 
 <template>
   <article
-    class="cursor-grab rounded-lg border border-border bg-card p-2.5 text-card-foreground shadow-sm transition-shadow hover:shadow-md active:cursor-grabbing"
+    class="select-none rounded-lg border border-border bg-card p-2.5 text-card-foreground shadow-sm transition-shadow hover:shadow-md"
     :data-task-card="task.key"
     :data-task-status="task.status"
-    draggable="true"
-    @dragstart="onDragStart"
+    @pointerdown="onCardPointerDown"
   >
     <div class="flex items-start gap-2">
       <input
@@ -100,6 +107,17 @@ function onDragStart(event: DragEvent) {
           {{ location }}
         </p>
       </div>
+
+      <button
+        type="button"
+        class="flex size-5 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:cursor-grabbing"
+        :title="t('tasks.drag')"
+        :aria-label="t('tasks.drag')"
+        data-task-drag-handle
+        @pointerdown.stop.prevent="onDragHandlePointerDown"
+      >
+        <GripVertical class="size-3.5" />
+      </button>
     </div>
 
     <div class="mt-2 flex items-center gap-1.5">
