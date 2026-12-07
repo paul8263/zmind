@@ -15,6 +15,10 @@ export interface PresentationNavigationState {
   expandedIds: ReadonlySet<string>
 }
 
+export interface PresentationNavigationOptions {
+  keepExpanded?: boolean
+}
+
 export interface PresentationNavigationResult {
   activeNodeId: string
   expandedIds: Set<string>
@@ -28,6 +32,11 @@ function cloneTree(node: TopicNode): TopicNode {
     ...node,
     children: node.children.map(cloneTree),
   }
+}
+
+function removeSubtreeExpansion(node: TopicNode, expanded: Set<string>) {
+  expanded.delete(node.id)
+  for (const child of node.children) removeSubtreeExpansion(child, expanded)
 }
 
 export function walkOrder(root: TopicNode): TopicNode[] {
@@ -75,6 +84,7 @@ export function nextBranchStep(
   sheet: MindMapSheet,
   state: PresentationNavigationState,
   order: readonly TopicNode[] = walkOrder(sheet.root),
+  options: PresentationNavigationOptions = {},
 ): PresentationNavigationResult | null {
   const root = sheet.root
   const activeIndex = order.findIndex((node) => node.id === state.activeNodeId)
@@ -89,6 +99,16 @@ export function nextBranchStep(
     for (const id of findAncestorIds(root, first.id)) expanded.add(id)
 
     if (!wasExpanded) {
+      if (!options.keepExpanded) {
+        const parent = findParent(root, active.id)
+        if (parent) {
+          for (const sibling of parent.children) {
+            if (sibling.id !== active.id) removeSubtreeExpansion(sibling, expanded)
+          }
+        }
+      }
+
+      removeSubtreeExpansion(active, expanded)
       expanded.add(active.id)
       return {
         activeNodeId: first.id,

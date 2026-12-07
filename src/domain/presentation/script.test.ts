@@ -107,6 +107,45 @@ describe('presentation branch script', () => {
     expect(branch?.revealedIds).toEqual([])
   })
 
+  it('collapses the previous sibling branch when expanding a new branch', () => {
+    const sheet = makeSheet()
+    const a = findTitle(sheet.root, 'A')
+    const b = findTitle(sheet.root, 'B')
+    const a1 = findTitle(sheet.root, 'A1')
+
+    const result = nextBranchStep(sheet, {
+      activeNodeId: b.id,
+      expandedIds: new Set([sheet.root.id, a.id, a1.id]),
+    })
+
+    expect(result?.activeNodeId).toBe(findTitle(sheet.root, 'B1').id)
+    expect(result?.expandedIds.has(a.id)).toBe(false)
+    expect(result?.expandedIds.has(a1.id)).toBe(false)
+    expect(result?.expandedIds.has(sheet.root.id)).toBe(true)
+    expect(result?.expandedIds.has(b.id)).toBe(true)
+  })
+
+  it('keeps sibling branches when keepExpanded is enabled', () => {
+    const sheet = makeSheet()
+    const a = findTitle(sheet.root, 'A')
+    const b = findTitle(sheet.root, 'B')
+    const a1 = findTitle(sheet.root, 'A1')
+
+    const result = nextBranchStep(
+      sheet,
+      {
+        activeNodeId: b.id,
+        expandedIds: new Set([sheet.root.id, a.id, a1.id]),
+      },
+      undefined,
+      { keepExpanded: true },
+    )
+
+    expect(result?.expandedIds.has(a.id)).toBe(true)
+    expect(result?.expandedIds.has(a1.id)).toBe(true)
+    expect(result?.expandedIds.has(b.id)).toBe(true)
+  })
+
   it('steps back by collapsing the active node, then by focusing its parent', () => {
     const sheet = makeSheet()
     const a = findTitle(sheet.root, 'A')

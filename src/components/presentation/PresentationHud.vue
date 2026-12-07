@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronLeft, ChevronRight, Download, MousePointer2, X } from '@lucide/vue'
+import { ChevronLeft, ChevronRight, Download, Layers, MousePointer2, X } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 import { Button } from '@/components/ui/button'
@@ -230,6 +230,19 @@ onBeforeUnmount(() => {
 
         <span class="mx-1 h-5 w-px bg-white/20"></span>
 
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          class="cursor-pointer text-white hover:bg-white/15 hover:text-white"
+          :class="{ 'bg-sky-500/30 text-sky-200': presentationStore.keepExpanded }"
+          :aria-label="t('presentation.keepExpanded')"
+          :title="t('presentation.keepExpanded')"
+          :aria-pressed="presentationStore.keepExpanded"
+          data-presentation-keep-expanded
+          @click="presentationStore.toggleKeepExpanded()"
+        >
+          <Layers />
+        </Button>
         <Button
           variant="ghost"
           size="icon-sm"

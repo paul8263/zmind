@@ -42,9 +42,6 @@ test('presents branch by branch with focus following, laser and exit', async ({ 
     .poll(() => canvas.getAttribute('data-presentation-active-node'))
     .not.toBe(activeBefore)
 
-  await page.keyboard.press('ArrowRight')
-  await expect(canvas).toHaveAttribute('data-total-nodes', '7')
-
   await page.keyboard.press('ArrowLeft')
   await expect(canvas).toHaveAttribute('data-total-nodes', '7')
 
@@ -53,6 +50,23 @@ test('presents branch by branch with focus following, laser and exit', async ({ 
 
   await page.keyboard.press('ArrowRight')
   await expect(canvas).toHaveAttribute('data-total-nodes', '7')
+
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('ArrowRight')
+  await expect(canvas).toHaveAttribute('data-total-nodes', '7')
+
+  await page.keyboard.press('Home')
+  await expect(canvas).toHaveAttribute('data-total-nodes', '1')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('ArrowDown')
+
+  await revealHud(page)
+  await page.locator('[data-presentation-keep-expanded]').click()
+  await page.keyboard.press('ArrowRight')
+  await expect(canvas).toHaveAttribute('data-total-nodes', '10')
 
   await page.keyboard.press('l')
   await expect(page.locator('[data-laser-pointer]')).toBeVisible()

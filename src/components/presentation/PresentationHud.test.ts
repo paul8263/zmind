@@ -39,6 +39,10 @@ describe('PresentationHud', () => {
     await nextTick()
     expect(store.laserActive).toBe(true)
 
+    query<HTMLButtonElement>('[data-presentation-keep-expanded]').click()
+    await nextTick()
+    expect(store.keepExpanded).toBe(true)
+
     query<HTMLButtonElement>('[data-presentation-exit]').click()
     await nextTick()
     expect(store.active).toBe(false)

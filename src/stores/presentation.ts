@@ -46,6 +46,7 @@ export const usePresentationStore = defineStore('presentation', {
     focusMode: 'step' as PresentationFocusMode,
     focusAnimating: false,
     laserActive: false,
+    keepExpanded: false,
     sourceSheetId: null as string | null,
     previousViewport: null as ViewportState | null,
     wasFullscreen: false,
@@ -127,6 +128,7 @@ export const usePresentationStore = defineStore('presentation', {
       this.focusMode = 'step'
       this.focusAnimating = false
       this.laserActive = false
+      this.keepExpanded = false
       this.sourceSheetId = sheet.id
       this.previousViewport = {
         x: viewportStore.x,
@@ -157,6 +159,7 @@ export const usePresentationStore = defineStore('presentation', {
       this.activeNodeId = null
       this.revealedIds = []
       this.laserActive = false
+      this.keepExpanded = false
       this.focusAnimating = false
       this.sourceSheetId = null
       this.previousViewport = null
@@ -183,6 +186,7 @@ export const usePresentationStore = defineStore('presentation', {
           expandedIds: new Set(this.expandedIds),
         },
         this.walk,
+        { keepExpanded: this.keepExpanded },
       )
       if (!result) return
 
@@ -241,6 +245,12 @@ export const usePresentationStore = defineStore('presentation', {
     },
     setLaser(active: boolean) {
       this.laserActive = active
+    },
+    toggleKeepExpanded() {
+      this.keepExpanded = !this.keepExpanded
+    },
+    setKeepExpanded(value: boolean) {
+      this.keepExpanded = value
     },
     setFocusAnimating(value: boolean) {
       this.focusAnimating = value

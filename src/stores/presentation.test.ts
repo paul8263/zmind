@@ -137,6 +137,39 @@ describe('presentation store', () => {
     expect(store.expandedIds).toEqual([])
   })
 
+  it('collapses the previous sibling branch by default and keeps it when enabled', async () => {
+    const docStore = useDocumentStore()
+    loadSheet(makeSheet())
+    const store = usePresentationStore()
+    const root = docStore.doc.root
+    const a = findTitle(root, 'A')
+    const b = findTitle(root, 'B')
+
+    await store.start()
+    store.next()
+    store.next()
+    store.prev()
+    store.nextNode()
+    store.next()
+
+    expect(store.activeNodeId).toBe(findTitle(root, 'B1')?.id)
+    expect(store.expandedIds).not.toContain(a?.id)
+    expect(findTitle(store.layoutSheet.root, 'A')?.collapsed).toBe(true)
+
+    store.restart()
+    store.next()
+    store.next()
+    store.prev()
+    store.nextNode()
+    store.toggleKeepExpanded()
+    store.next()
+
+    expect(store.keepExpanded).toBe(true)
+    expect(store.expandedIds).toContain(a?.id)
+    expect(findTitle(store.layoutSheet.root, 'A')?.collapsed).toBe(false)
+    expect(store.expandedIds).toContain(b?.id)
+  })
+
   it('restores the viewport and leaves the document untouched', async () => {
     const docStore = useDocumentStore()
     loadSheet(makeSheet())
