@@ -1,4 +1,4 @@
-import { findNode } from '@/domain/model/tree'
+import { findAncestorIds, findNode, findParent } from '@/domain/model/tree'
 import type { Marker, MindMapSheet, TopicNode } from '@/domain/model/types'
 
 import type { PresentationStep } from './script'
@@ -7,9 +7,13 @@ export interface PresentationOutlineLabels {
   title: (sheetTitle: string) => string
   meta: (count: number) => string
   step: (index: number, depth: number) => string
+  stepRoot: (index: number) => string
+  expand: (title: string) => string
   focus: (title: string) => string
+  path: (path: string) => string
   revealed: string
   notes: string
+  expandedNotes: string
 }
 
 export interface PresentationOutlineOptions {
@@ -23,10 +27,10 @@ function escapeTitle(title: string, fallback: string): string {
 }
 
 function markerSuffix(
-  node: { markers?: Marker[] },
+  node: { markers?: Marker[] } | null | undefined,
   markerText?: (marker: Marker) => string,
 ): string {
-  if (!markerText || !node.markers?.length) return ''
+  if (!markerText || !node?.markers?.length) return ''
   return ` ${node.markers.map((marker) => `[${markerText(marker)}]`).join(' ')}`
 }
 
@@ -50,6 +54,14 @@ function pushTopic(
   }
 }
 
+function topicPath(sheet: MindMapSheet, nodeId: string, fallback: string): string[] {
+  const ids = [...findAncestorIds(sheet.root, nodeId), nodeId]
+  return ids.map((id) => {
+    const node = findNode(sheet.root, id)
+    return escapeTitle(node?.title ?? '', fallback)
+  })
+}
+
 export function presentationOutlineToMarkdown(
   sheet: MindMapSheet,
   steps: PresentationStep[],
@@ -61,12 +73,40 @@ export function presentationOutlineToMarkdown(
 
   for (const step of steps) {
     const focusNode = findNode(sheet.root, step.activeNodeId)
-    lines.push(`## ${options.labels.step(step.index + 1, step.depth)}`)
+    const expandedNode =
+      step.revealedIds.length > 0 ? findParent(sheet.root, step.activeNodeId) : null
+    const path = topicPath(sheet, step.activeNodeId, fallback)
+
+    lines.push(
+      `## ${
+        step.depth === 0
+          ? options.labels.stepRoot(step.index + 1)
+          : options.labels.step(step.index + 1, step.depth)
+      }`,
+    )
+
+    if (expandedNode) {
+      lines.push(
+        `- ${options.labels.expand(
+          escapeTitle(expandedNode.title, fallback) + markerSuffix(expandedNode, options.markerText),
+        )}`,
+      )
+    }
+
     lines.push(
       `- ${options.labels.focus(
-        escapeTitle(focusNode?.title ?? '', fallback) + markerSuffix(focusNode ?? {}, options.markerText),
+        escapeTitle(focusNode?.title ?? '', fallback) + markerSuffix(focusNode, options.markerText),
       )}`,
     )
+
+    if (path.length > 1) {
+      lines.push(`- ${options.labels.path(path.join(' > '))}`)
+    }
+
+    if (expandedNode?.notes?.trim()) {
+      lines.push(`- ${options.labels.expandedNotes}`)
+      pushNotes(lines, expandedNode.notes, '  ')
+    }
 
     if (step.revealedIds.length > 0) {
       lines.push(`- ${options.labels.revealed}`)

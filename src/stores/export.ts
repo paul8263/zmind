@@ -243,9 +243,14 @@ export const useExportStore = defineStore('export', {
             meta: (count) => translate(locale, 'presentation.outlineMeta', { count }),
             step: (index, depth) =>
               translate(locale, 'presentation.outlineStep', { index, depth }),
+            stepRoot: (index) =>
+              translate(locale, 'presentation.outlineStepRoot', { index }),
+            expand: (title) => translate(locale, 'presentation.outlineExpand', { title }),
             focus: (title) => translate(locale, 'presentation.outlineFocus', { title }),
+            path: (path) => translate(locale, 'presentation.outlinePath', { path }),
             revealed: translate(locale, 'presentation.outlineRevealed'),
             notes: translate(locale, 'presentation.outlineNotes'),
+            expandedNotes: translate(locale, 'presentation.outlineExpandedNotes'),
           },
         })
         const bytes = new TextEncoder().encode(markdown)
