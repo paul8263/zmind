@@ -12,6 +12,7 @@ const props = defineProps<{
   primary: boolean
   activeMatch?: boolean
   dragging?: boolean
+  dimmed?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -123,9 +124,11 @@ function onEditorKeydown(event: KeyboardEvent) {
             ? 'bg-amber-100/70 text-amber-900 dark:bg-amber-500/15 dark:text-amber-100'
             : 'hover:bg-accent',
       dragging ? 'opacity-40' : '',
+      dimmed ? 'opacity-20' : '',
     ]"
     :style="{ paddingLeft: `${row.depth * 14 + 6}px` }"
     :data-outline-node="row.id"
+    :data-outline-dimmed="dimmed ? 'true' : undefined"
     :data-outline-primary="primary ? 'true' : undefined"
     :data-outline-match="row.matched ? 'true' : undefined"
     @click="emit('select', row.id, $event)"

@@ -650,6 +650,69 @@ test('picks a symbol first and then its color', async ({ page }) => {
   )
 })
 
+test('focuses the selected branch and dims the rest', async ({ page }) => {
+  const branch = page.locator('[data-node-id][data-depth="1"]').filter({ hasText: '快速记录' })
+  await branch.click()
+
+  await page.locator('[data-focus-toggle]').click()
+  const panel = page.locator('[data-focus-panel]')
+  await expect(panel).toBeVisible()
+
+  await expect(page.locator('[data-node-dimmed="true"]')).not.toHaveCount(0)
+  await expect(branch).not.toHaveAttribute('data-node-dimmed', 'true')
+
+  await panel.locator('[data-focus-exit]').click()
+  await expect(page.locator('[data-node-dimmed]')).toHaveCount(0)
+})
+
+test('compacts the canvas in hidden focus mode', async ({ page }) => {
+  const canvas = page.locator('[data-mindmap-canvas]')
+  await page.locator('[data-node-id][data-depth="1"]').filter({ hasText: '快速记录' }).click()
+
+  await page.locator('[data-focus-toggle]').click()
+  const panel = page.locator('[data-focus-panel]')
+  await panel.locator('[data-focus-display="hide"]').click()
+
+  await expect(canvas).toHaveAttribute('data-total-nodes', '5')
+
+  await panel.locator('[data-focus-display="dim"]').click()
+  await expect(canvas).toHaveAttribute('data-total-nodes', '13')
+})
+
+test('filters focused topics by priority', async ({ page }) => {
+  await page.locator('[data-toggle-inspector]').click()
+  await page.locator('[data-inspector-tab="markers"]').click()
+
+  const node = page.locator('[data-node-id][data-depth="2"]').filter({ hasText: 'Tab 创建子主题' })
+  await node.click()
+  await page.locator('[data-marker-option="priority|red|1"]').click()
+
+  await page.locator('[data-focus-toggle]').click()
+  const panel = page.locator('[data-focus-panel]')
+  await panel.locator('[data-focus-mode="filter"]').click()
+  await panel.locator('[data-focus-priority="1"]').click()
+
+  await expect(page.locator('[data-node-dimmed="true"]')).not.toHaveCount(0)
+  await expect(node).not.toHaveAttribute('data-node-dimmed', 'true')
+
+  await panel.locator('[data-focus-display="hide"]').click()
+  await expect(page.locator('[data-mindmap-canvas]')).toHaveAttribute('data-total-nodes', '3')
+})
+
+test('offers focused export and exits focus when switching sheets', async ({ page }) => {
+  await page.locator('[data-node-id][data-depth="1"]').first().click()
+  await page.locator('[data-focus-toggle]').click()
+  await expect(page.locator('[data-focus-toggle]')).toHaveAttribute('aria-pressed', 'true')
+
+  await page.mouse.click(5, 5)
+  await page.locator('[data-export-toggle]').click()
+  await expect(page.locator('[data-export-focus-only]')).toBeVisible()
+  await page.mouse.click(5, 5)
+
+  await page.locator('[data-sheet-add]').click()
+  await expect(page.locator('[data-focus-toggle]')).toHaveAttribute('aria-pressed', 'false')
+})
+
 test('previews the drop position and reflows nodes while dragging', async ({ page }) => {
   const nodes = page.locator('[data-node-id][data-depth="2"]')
   const source = nodes.nth(0)

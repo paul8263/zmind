@@ -4,6 +4,7 @@ import type { Connection, Rect } from '@/domain/layout/logical'
 defineProps<{
   connections: Connection[]
   bounds: Rect
+  dimmedIds?: ReadonlySet<string> | null
 }>()
 </script>
 
@@ -24,6 +25,7 @@ defineProps<{
       :stroke="connection.color"
       :stroke-width="connection.width"
       :stroke-dasharray="connection.dasharray"
+      :opacity="dimmedIds?.has(connection.childId) ? 0.15 : 1"
       stroke-linecap="round"
     />
   </svg>

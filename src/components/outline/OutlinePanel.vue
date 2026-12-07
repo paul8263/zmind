@@ -37,6 +37,7 @@ import { resolveOutlineMove, type OutlineMoveAction } from '@/domain/outline/mov
 import { useI18n } from '@/i18n'
 import { useClipboardStore } from '@/stores/clipboard'
 import { useDocumentStore } from '@/stores/document'
+import { useFocusStore } from '@/stores/focus'
 import {
   OUTLINE_WIDTH_DEFAULT,
   OUTLINE_WIDTH_MAX,
@@ -75,6 +76,7 @@ interface ContextMenuItem {
 }
 
 const docStore = useDocumentStore()
+const focusStore = useFocusStore()
 const uiStore = useUiStore()
 const clipboard = useNodeClipboard()
 const clipboardStore = useClipboardStore()
@@ -93,13 +95,17 @@ const searchQuery = ref('')
 const searchInputRef = ref<HTMLInputElement | null>(null)
 const activeMatchIndex = ref(-1)
 
-const rows = computed(() =>
-  flattenOutline(docStore.doc.root, {
+const focusIds = computed(() => (focusStore.active ? focusStore.focusIds : null))
+const rows = computed(() => {
+  const all = flattenOutline(docStore.doc.root, {
     query: searchQuery.value,
     markerLabel: (marker) => markerLabel(marker, t),
     numbering: docStore.doc.numbering ? buildNumbering(docStore.doc.root) : undefined,
-  }),
-)
+  })
+  const ids = focusIds.value
+  if (ids && focusStore.display === 'hide') return all.filter((row) => ids.has(row.id))
+  return all
+})
 const matchedRows = computed(() =>
   rows.value.map((row, index) => ({ row, index })).filter((item) => item.row.matched),
 )
@@ -724,6 +730,11 @@ onBeforeUnmount(() => {
             :primary="docStore.selectedNodeId === rows[item.index].id"
             :active-match="activeMatchId === rows[item.index].id"
             :dragging="draggingId === rows[item.index].id"
+            :dimmed="
+              focusIds !== null &&
+              focusStore.display === 'dim' &&
+              !focusIds.has(rows[item.index].id)
+            "
             @select="onRowSelect"
             @edit="onRowEdit"
             @toggle="onRowToggle"

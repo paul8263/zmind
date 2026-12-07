@@ -11,6 +11,7 @@ const props = defineProps<{
   layout: LayoutResult
   viewport: Rect
   selectedIds: readonly string[]
+  dimmedIds?: ReadonlySet<string> | null
   background: string
   label: string
 }>()
@@ -60,7 +61,8 @@ function draw() {
 
   const selected = new Set(props.selectedIds)
   for (const node of props.layout.nodes) {
-    context.globalAlpha = node.depth === 0 ? 1 : 0.65
+    const dimmed = props.dimmedIds?.has(node.id) ?? false
+    context.globalAlpha = dimmed ? 0.15 : node.depth === 0 ? 1 : 0.65
     context.fillStyle = selected.has(node.id) ? '#0ea5e9' : node.branchColor
     context.fillRect(
       node.x * scale + offsetX,
@@ -120,6 +122,7 @@ watchEffect(() => {
   void props.layout
   void props.viewport
   void props.selectedIds
+  void props.dimmedIds
   void props.background
   scheduleDraw()
 })

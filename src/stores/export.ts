@@ -20,6 +20,7 @@ import {
 import { useAssetStore } from './assets'
 import { useDocumentStore } from './document'
 import { useFileStore } from './file'
+import { useFocusStore } from './focus'
 import { useThemeStore } from './theme'
 import { useUiStore } from './ui'
 
@@ -59,16 +60,23 @@ export const useExportStore = defineStore('export', {
     errorDetail: '',
     noticeKey: null as MessageKey | null,
     noticeDetail: '',
+    focusOnly: true,
   }),
   getters: {
     hasError: (state) => Boolean(state.errorKey),
     hasNotice: (state) => Boolean(state.noticeKey),
   },
   actions: {
+    sheetForExport() {
+      const focusStore = useFocusStore()
+      return focusStore.active && this.focusOnly
+        ? focusStore.exportSheet
+        : useDocumentStore().doc
+    },
     renderCurrentSvg() {
-      const docStore = useDocumentStore()
       const themeStore = useThemeStore()
-      return renderDocumentSvg(docStore.doc, themeStore.byId(docStore.doc.themeId), {
+      const sheet = this.sheetForExport()
+      return renderDocumentSvg(sheet, themeStore.byId(sheet.themeId), {
         untitledTitle: translate(useUiStore().locale, 'topic.untitled'),
         resolveImage: (src) => useAssetStore().dataUrl(src),
       })
@@ -80,11 +88,15 @@ export const useExportStore = defineStore('export', {
     ): Promise<string | null> {
       const locale = useUiStore().locale
       const format = translate(locale, formatKey)
+      const suffix =
+        useFocusStore().active && this.focusOnly
+          ? `-${translate(locale, 'focus.suffix')}`
+          : ''
       return saveFileDialog({
         title: translate(locale, 'export.saveTitle', { format }),
         filterName: translate(locale, filterKey),
         extensions: [extension],
-        defaultPath: `${safeExportTitle(useFileStore().displayName)}.${extension}`,
+        defaultPath: `${safeExportTitle(useFileStore().displayName)}${suffix}.${extension}`,
       })
     },
     async exportPng(scale: 1 | 2 | 3) {
@@ -177,7 +189,7 @@ export const useExportStore = defineStore('export', {
       try {
         const locale = useUiStore().locale
         const markdown = documentToMarkdown(
-          useDocumentStore().doc,
+          this.sheetForExport(),
           translate(locale, 'topic.untitled'),
           (marker) => markerLabel(marker, (key, params) => translate(locale, key, params)),
         )

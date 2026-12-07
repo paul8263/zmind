@@ -9,6 +9,7 @@ import * as bridge from '@/lib/fileBridge'
 import { useDocumentStore } from './document'
 import { useExportStore } from './export'
 import { useFileStore } from './file'
+import { useFocusStore } from './focus'
 
 vi.mock('@/lib/fileBridge', () => ({
   isDesktop: vi.fn(() => true),
@@ -142,5 +143,23 @@ describe('export store', () => {
     await exportStore.exportMarkdown()
 
     expect(exportStore.errorKey).toBe('export.errorDesktopOnly')
+  })
+
+  it('exports only focused topics when enabled', () => {
+    const docStore = useDocumentStore()
+    const focusStore = useFocusStore()
+    const exportStore = useExportStore()
+    const branch = docStore.doc.root.children[0]
+    docStore.select(branch.id)
+    focusStore.enter('branch')
+
+    exportStore.focusOnly = true
+    const focused = exportStore.sheetForExport()
+    expect(focused.root.children.map((child) => child.id)).toEqual([branch.id])
+
+    exportStore.focusOnly = false
+    expect(exportStore.sheetForExport().root.children).toHaveLength(
+      docStore.doc.root.children.length,
+    )
   })
 })

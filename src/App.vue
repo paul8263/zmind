@@ -24,6 +24,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect
 import AboutDialog from '@/components/about/AboutDialog.vue'
 import MindMapCanvas from '@/components/canvas/MindMapCanvas.vue'
 import ExportMenu from '@/components/export/ExportMenu.vue'
+import FocusMenu from '@/components/focus/FocusMenu.vue'
 import FileDialogs from '@/components/file/FileDialogs.vue'
 import InspectorPanel from '@/components/inspector/InspectorPanel.vue'
 import OnboardingDialog from '@/components/onboarding/OnboardingDialog.vue'
@@ -45,12 +46,14 @@ import { isDesktop, setMenuLocale } from '@/lib/fileBridge'
 import { useDocumentStore } from '@/stores/document'
 import { useExportStore } from '@/stores/export'
 import { useFileStore } from '@/stores/file'
+import { useFocusStore } from '@/stores/focus'
 import { useSearchStore } from '@/stores/search'
 import { useUiStore } from '@/stores/ui'
 
 const docStore = useDocumentStore()
 const exportStore = useExportStore()
 const fileStore = useFileStore()
+const focusStore = useFocusStore()
 const uiStore = useUiStore()
 const clipboard = useNodeClipboard()
 const searchStore = useSearchStore()
@@ -89,6 +92,11 @@ watchEffect(() => {
       .setTitle(title)
       .catch(() => undefined)
 })
+
+watch(
+  () => docStore.activeSheetId,
+  () => focusStore.exit(),
+)
 
 watch(
   () => uiStore.locale,
@@ -478,6 +486,7 @@ onBeforeUnmount(() => {
             <FileInput />
           </Button>
           <ExportMenu />
+          <FocusMenu />
           <div class="relative">
             <Button
               variant="ghost"

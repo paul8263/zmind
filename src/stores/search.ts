@@ -5,6 +5,7 @@ import { markerLabel } from '@/domain/markers/labels'
 import type { Marker } from '@/domain/model/types'
 import { translate } from '@/i18n'
 import { useDocumentStore } from '@/stores/document'
+import { useFocusStore } from '@/stores/focus'
 import { useUiStore } from '@/stores/ui'
 
 export type SearchMode = 'find' | 'replace'
@@ -93,6 +94,7 @@ export const useSearchStore = defineStore('search', {
 
       const docStore = useDocumentStore()
       const nodeId = matches[next].nodeId
+      useFocusStore().exit()
       docStore.revealNode(nodeId)
       docStore.select(nodeId)
       return true

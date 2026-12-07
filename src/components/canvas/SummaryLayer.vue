@@ -9,6 +9,7 @@ const props = defineProps<{
   bounds: Rect
   selectedId?: string | null
   theme: MindMapTheme
+  dimmedIds?: ReadonlySet<string> | null
 }>()
 
 const emit = defineEmits<{
@@ -99,11 +100,12 @@ const viewBox = computed(
       v-for="summary in visibleSummaries"
       :key="summary.id"
       class="pointer-events-auto absolute flex cursor-pointer items-center justify-center border-2 px-3 text-center text-xs shadow-sm"
-      :class="
+      :class="[
         selectedId === summary.id
           ? 'ring-2 ring-sky-400 ring-offset-2 ring-offset-transparent'
-          : ''
-      "
+          : '',
+        dimmedIds?.has(summary.id) ? 'opacity-20' : '',
+      ]"
       :style="{
         left: `${summary.x}px`,
         top: `${summary.y}px`,

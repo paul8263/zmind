@@ -10,6 +10,7 @@ const props = defineProps<{
   selectedId?: string | null
   editingId?: string | null
   scale: number
+  dimmedIds?: ReadonlySet<string> | null
 }>()
 
 const emit = defineEmits<{
@@ -178,6 +179,7 @@ function onHandleDown(id: string, handle: RelationshipHandleKind, event: Pointer
       v-for="relationship in relationships"
       :key="relationship.id"
       :data-relationship-id="relationship.id"
+      :opacity="dimmedIds?.has(relationship.id) ? 0.15 : 1"
     >
       <path
         v-if="isHighlighted(relationship.id)"

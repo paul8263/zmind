@@ -5,6 +5,7 @@ defineProps<{
   boundaries: BoundaryLayout[]
   bounds: Rect
   selectedId?: string | null
+  dimmedIds?: ReadonlySet<string> | null
 }>()
 
 const emit = defineEmits<{
@@ -25,6 +26,7 @@ const emit = defineEmits<{
       v-for="boundary in boundaries"
       :key="boundary.id"
       :data-boundary-id="boundary.id"
+      :opacity="dimmedIds?.has(boundary.id) ? 0.15 : 1"
       class="cursor-pointer"
     >
       <rect

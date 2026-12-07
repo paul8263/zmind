@@ -21,6 +21,7 @@ const props = withDefaults(
     primary?: boolean
     editing: boolean
     dragging?: boolean
+    dimmed?: boolean
     theme: MindMapTheme
     searchState?: 'none' | 'match' | 'active'
     titleRanges?: TextRange[]
@@ -186,10 +187,15 @@ function handleContextMenu(event: MouseEvent) {
 <template>
   <div
     class="absolute flex cursor-grab items-center transition-shadow select-none active:cursor-grabbing motion-safe:transition-[left,top,box-shadow] motion-safe:duration-150 motion-safe:ease-out"
-    :class="{ 'opacity-30': dragging, 'flex-col justify-center': hasImage }"
+    :class="{
+      'opacity-30': dragging,
+      'opacity-20': dimmed && !dragging,
+      'flex-col justify-center': hasImage,
+    }"
     :style="nodeStyle"
     :data-node-id="node.id"
     :data-depth="node.depth"
+    :data-node-dimmed="dimmed ? 'true' : undefined"
     :data-selected="selected ? 'true' : undefined"
     :data-primary="primary ? 'true' : undefined"
     :data-search-state="searchState === 'none' ? undefined : searchState"

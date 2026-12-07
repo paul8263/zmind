@@ -62,6 +62,7 @@ import { runCommand } from '@/lib/commandBus'
 import { hasOpenTransientOverlay } from '@/lib/transientOverlay'
 import { useClipboardStore } from '@/stores/clipboard'
 import { useDocumentStore } from '@/stores/document'
+import { useFocusStore } from '@/stores/focus'
 import { useSearchStore } from '@/stores/search'
 import { useUiStore } from '@/stores/ui'
 import { useViewportStore } from '@/stores/viewport'
@@ -132,6 +133,7 @@ interface ContextMenuItem {
 }
 
 const docStore = useDocumentStore()
+const focusStore = useFocusStore()
 const uiStore = useUiStore()
 const viewportStore = useViewportStore()
 const clipboard = useNodeClipboard()
@@ -200,6 +202,48 @@ const minimapViewport = computed(() => {
   }
 })
 const activeLayout = computed(() => dropPreview.value?.layout ?? layout.value)
+const dimmedIds = computed(() => {
+  if (!focusStore.active || focusStore.display !== 'dim') return null
+
+  const focusIds = focusStore.focusIds
+  return new Set(layout.value.nodes.filter((node) => !focusIds.has(node.id)).map((node) => node.id))
+})
+const dimmedBoundaryIds = computed(() => {
+  const ids = dimmedIds.value
+  if (!ids) return null
+
+  const focusIds = focusStore.focusIds
+  return new Set(
+    docStore.doc.boundaries
+      .filter((boundary) => !boundary.nodeIds.some((id) => focusIds.has(id)))
+      .map((boundary) => boundary.id),
+  )
+})
+const dimmedSummaryIds = computed(() => {
+  const ids = dimmedIds.value
+  if (!ids) return null
+
+  const focusIds = focusStore.focusIds
+  return new Set(
+    docStore.doc.summaries
+      .filter((summary) => !summary.nodeIds.some((id) => focusIds.has(id)))
+      .map((summary) => summary.id),
+  )
+})
+const dimmedRelationshipIds = computed(() => {
+  const ids = dimmedIds.value
+  if (!ids) return null
+
+  const focusIds = focusStore.focusIds
+  return new Set(
+    docStore.doc.relationships
+      .filter(
+        (relationship) =>
+          !focusIds.has(relationship.fromId) || !focusIds.has(relationship.toId),
+      )
+      .map((relationship) => relationship.id),
+  )
+})
 const layerBounds = computed(() => visibleViewport.value ?? activeLayout.value.bounds)
 const renderLayout = computed(() => {
   const viewport = visibleViewport.value
@@ -361,6 +405,15 @@ const contextMenuItems = computed<ContextMenuItem[]>(() => {
       },
     ]
 
+    if (focusStore.active) {
+      items.push({
+        id: 'exit-focus',
+        label: t('context.exitFocus'),
+        icon: X,
+        action: () => focusStore.exit(),
+      })
+    }
+
     if (isEmpty.value) {
       items.push({
         id: 'add-first',
@@ -436,6 +489,15 @@ const contextMenuItems = computed<ContextMenuItem[]>(() => {
       icon: CopyPlus,
       disabled: !canModifySelection,
       action: () => clipboard.duplicate(),
+    },
+    {
+      id: 'focus-branch',
+      label: t('context.focusBranch'),
+      icon: Focus,
+      action: () => {
+        if (!docStore.selectedNodeIds.includes(node.id)) docStore.select(node.id)
+        focusStore.enter('branch')
+      },
     },
     {
       id: 'notes',
@@ -670,6 +732,7 @@ function nodeMemo(node: LayoutNode) {
     node.height,
     node.branchColor,
     node.numberLabel,
+    dimmedIds.value?.has(node.id) === true,
     docStore.selectedNodeIds.includes(node.id),
     docStore.selectedNodeId === node.id,
     docStore.editingNodeId === node.id && docStore.editingSource === 'canvas',
@@ -794,6 +857,50 @@ function unionRect(nodes: LayoutNode[]): Rect | null {
   const maxY = Math.max(...nodes.map((node) => node.y + node.height))
   return { x: minX, y: minY, width: maxX - minX, height: maxY - minY }
 }
+
+let savedFocusView: { x: number; y: number; scale: number; sheetId: string } | null = null
+
+function fitFocusToView() {
+  const ids = focusStore.focusIds
+  const nodes = layout.value.nodes.filter((node) => ids.has(node.id))
+  const bounds = unionRect(nodes)
+  if (bounds) fitBounds(bounds)
+}
+
+watch(
+  () => focusStore.active,
+  (active) => {
+    if (active) {
+      savedFocusView = {
+        x: viewportStore.x,
+        y: viewportStore.y,
+        scale: viewportStore.scale,
+        sheetId: docStore.activeSheetId,
+      }
+      void nextTick(fitFocusToView)
+      return
+    }
+
+    if (savedFocusView && savedFocusView.sheetId === docStore.activeSheetId) {
+      viewportStore.set(savedFocusView.x, savedFocusView.y, savedFocusView.scale)
+    }
+    savedFocusView = null
+  },
+)
+
+watch(
+  () => [...focusStore.focusIds].sort().join('|'),
+  () => {
+    if (focusStore.active) void nextTick(fitFocusToView)
+  },
+)
+
+watch(
+  () => [focusStore.mode, focusStore.display],
+  () => {
+    if (focusStore.active) void nextTick(fitFocusToView)
+  },
+)
 
 function fitSelectionToView() {
   if (docStore.selectionKind === 'boundary') {
@@ -1065,7 +1172,7 @@ function finishMarquee(): boolean {
 
 function onNodeDragStart(id: string, event: PointerEvent) {
   const node = layout.value.byId.get(id)
-  if (!node?.parentId || docStore.editingNodeId) return
+  if (!node?.parentId || docStore.editingNodeId || focusStore.active) return
 
   const selected = docStore.selectedNodeIds
   const topLevel = topLevelSelection(docStore.doc.root, selected)
@@ -1801,15 +1908,21 @@ onBeforeUnmount(() => {
         :boundaries="renderLayout.boundaries"
         :bounds="layerBounds"
         :selected-id="selectedBoundaryId"
+        :dimmed-ids="dimmedBoundaryIds"
         @select="onSelectEntity('boundary', $event)"
       />
       <GuideLayer :guides="renderLayout.guides" :bounds="layerBounds" />
-      <ConnectionLayer :connections="renderLayout.connections" :bounds="layerBounds" />
+      <ConnectionLayer
+        :connections="renderLayout.connections"
+        :bounds="layerBounds"
+        :dimmed-ids="dimmedIds"
+      />
       <SummaryLayer
         :summaries="renderLayout.summaries"
         :bounds="layerBounds"
         :selected-id="selectedSummaryId"
         :theme="theme"
+        :dimmed-ids="dimmedSummaryIds"
         @select="onSelectEntity('summary', $event)"
       />
       <TopicNodeView
@@ -1820,7 +1933,8 @@ onBeforeUnmount(() => {
         :selected="docStore.selectedNodeIds.includes(node.id)"
         :primary="docStore.selectedNodeId === node.id"
         :editing="docStore.editingNodeId === node.id && docStore.editingSource === 'canvas'"
-        :dragging="drag?.active && drag.nodeId === node.id"
+        :dragging="drag?.active && drag.nodeIds.includes(node.id)"
+        :dimmed="dimmedIds?.has(node.id) === true"
         :theme="theme"
         :search-state="searchStateFor(node.id)"
         :title-ranges="titleRangesFor(node.id)"
@@ -1842,6 +1956,7 @@ onBeforeUnmount(() => {
         :selected-id="selectedRelationshipId"
         :editing-id="editingRelationshipId"
         :scale="viewportStore.scale"
+        :dimmed-ids="dimmedRelationshipIds"
         @select="onSelectEntity('relationship', $event)"
         @edit="onRelationshipEdit"
         @handle-down="onRelationshipHandleDown"
@@ -1961,6 +2076,7 @@ onBeforeUnmount(() => {
       :layout="activeLayout"
       :viewport="minimapViewport"
       :selected-ids="docStore.selectedNodeIds"
+      :dimmed-ids="dimmedIds"
       :background="theme.canvasBg"
       :label="t('canvas.minimap')"
       class="absolute right-4 bottom-16"

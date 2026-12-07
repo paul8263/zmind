@@ -5,8 +5,10 @@ import { ref } from 'vue'
 import { Button } from '@/components/ui/button'
 import { useI18n } from '@/i18n'
 import { useExportStore } from '@/stores/export'
+import { useFocusStore } from '@/stores/focus'
 
 const exportStore = useExportStore()
+const focusStore = useFocusStore()
 const { t } = useI18n()
 
 const open = ref(false)
@@ -38,6 +40,24 @@ function run(action: () => void | Promise<void>) {
       class="absolute top-full right-0 z-30 mt-1 w-60 overflow-hidden rounded-lg border border-border bg-card p-1 text-card-foreground shadow-xl"
       data-export-menu
     >
+      <label
+        v-if="focusStore.active"
+        class="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs"
+      >
+        <input
+          v-model="exportStore.focusOnly"
+          type="checkbox"
+          class="size-3.5 accent-sky-500"
+          data-export-focus-only
+        />
+        <span>{{ t('export.focusOnly') }}</span>
+      </label>
+
+      <div
+        v-if="focusStore.active"
+        class="my-1 h-px bg-border"
+      ></div>
+
       <div
         class="px-2 py-1 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase"
       >
