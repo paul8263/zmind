@@ -10,6 +10,7 @@ import { useDocumentStore } from './document'
 import { useExportStore } from './export'
 import { useFileStore } from './file'
 import { useFocusStore } from './focus'
+import { useUiStore } from './ui'
 
 vi.mock('@/lib/fileBridge', () => ({
   isDesktop: vi.fn(() => true),
@@ -90,8 +91,27 @@ describe('export store', () => {
     expect(exportStore.exporting).toBe(false)
   })
 
-  it('exports SVG content', async () => {
+  it('exports a presentation outline', async () => {
     const fileStore = useFileStore()
+    const exportStore = useExportStore()
+    const uiStore = useUiStore()
+    uiStore.setLocale('zh')
+    fileStore.loadWorkbook(createWorkbookFromSheet(makeDocument()), 'C:/maps/demo.zmind')
+    mocked.saveFileDialog.mockResolvedValue('C:/maps/demo-presentation.md')
+
+    await exportStore.exportPresentationOutline()
+
+    expect(mocked.writeExportFile).toHaveBeenCalledWith(
+      'C:/maps/demo-presentation.md',
+      expect.any(Array),
+    )
+    expect(writtenText()).toContain('# 演示大纲：Root')
+    expect(writtenText()).toContain('## 第 2 步 · 第 1 层')
+    expect(writtenText()).toContain('  - Child')
+    expect(exportStore.noticeKey).toBe('export.savedTo')
+  })
+
+  it('exports SVG content', async () => {    const fileStore = useFileStore()
     const exportStore = useExportStore()
     fileStore.loadWorkbook(createWorkbookFromSheet(makeDocument()), 'C:/maps/demo.zmind')
     mocked.saveFileDialog.mockResolvedValue('C:/maps/export-demo.svg')

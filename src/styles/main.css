@@ -164,3 +164,9 @@
     margin: 0;
   }
 }
+
+[data-presentation] [data-node-toggle],
+[data-presentation] [data-node-image-zoom],
+[data-presentation] [data-node-indicators] {
+  display: none;
+}

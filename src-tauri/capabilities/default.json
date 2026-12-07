@@ -8,6 +8,7 @@
     "core:window:allow-set-title",
     "core:window:allow-destroy",
     "core:window:allow-show",
+    "core:window:allow-set-fullscreen",
     "core:window:allow-outer-position",
     "core:window:allow-outer-size",
     "core:window:allow-set-position",

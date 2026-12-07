@@ -7,6 +7,8 @@ import { parseMarkdown } from '@/domain/import/markdown'
 import { parseOpml } from '@/domain/import/opml'
 import { markerLabel } from '@/domain/markers/labels'
 import type { MindMapSheet } from '@/domain/model/types'
+import { presentationOutlineToMarkdown } from '@/domain/presentation/outline'
+import { buildPresentationSteps, type PresentationStep } from '@/domain/presentation/script'
 import { translate } from '@/i18n'
 import type { MessageKey } from '@/i18n/messages'
 import {
@@ -21,6 +23,7 @@ import { useAssetStore } from './assets'
 import { useDocumentStore } from './document'
 import { useFileStore } from './file'
 import { useFocusStore } from './focus'
+import { usePresentationStore } from './presentation'
 import { useThemeStore } from './theme'
 import { useUiStore } from './ui'
 
@@ -85,18 +88,20 @@ export const useExportStore = defineStore('export', {
       formatKey: MessageKey,
       extension: string,
       filterKey: MessageKey,
+      suffix?: string,
     ): Promise<string | null> {
       const locale = useUiStore().locale
       const format = translate(locale, formatKey)
-      const suffix =
+      const focusSuffix =
         useFocusStore().active && this.focusOnly
           ? `-${translate(locale, 'focus.suffix')}`
           : ''
+      const defaultSuffix = suffix ?? focusSuffix
       return saveFileDialog({
         title: translate(locale, 'export.saveTitle', { format }),
         filterName: translate(locale, filterKey),
         extensions: [extension],
-        defaultPath: `${safeExportTitle(useFileStore().displayName)}${suffix}.${extension}`,
+        defaultPath: `${safeExportTitle(useFileStore().displayName)}${defaultSuffix}.${extension}`,
       })
     },
     async exportPng(scale: 1 | 2 | 3) {
@@ -193,6 +198,60 @@ export const useExportStore = defineStore('export', {
           translate(locale, 'topic.untitled'),
           (marker) => markerLabel(marker, (key, params) => translate(locale, key, params)),
         )
+        const bytes = new TextEncoder().encode(markdown)
+        await writeExportFile(finalPath, Array.from(bytes))
+        this.progress = 100
+        this.setNotice('export.savedTo', finalPath)
+      } catch (error) {
+        this.setError('export.errorMarkdown', error)
+      } finally {
+        this.exporting = false
+        this.progress = 0
+      }
+    },
+    async exportPresentationOutline(steps?: PresentationStep[]) {
+      if (!isDesktop()) {
+        this.setError('export.errorDesktopOnly')
+        return
+      }
+
+      const path = await this.choosePath(
+        'export.presentationOutline',
+        'md',
+        'export.filterMarkdown',
+        '-presentation',
+      )
+      if (!path) return
+      const finalPath = ensureExtension(path, 'md')
+
+      this.exporting = true
+      this.progress = 10
+      this.progressKey = 'export.saving'
+      await yieldToUi()
+
+      try {
+        const locale = useUiStore().locale
+        const sheet = useDocumentStore().doc
+        const presentationStore = usePresentationStore()
+        const outlineSteps =
+          steps ??
+          (presentationStore.active
+            ? presentationStore.steps
+            : buildPresentationSteps(sheet))
+        const markdown = presentationOutlineToMarkdown(sheet, outlineSteps, {
+          fallbackTitle: translate(locale, 'topic.untitled'),
+          markerText: (marker) =>
+            markerLabel(marker, (key, params) => translate(locale, key, params)),
+          labels: {
+            title: (title) => translate(locale, 'presentation.outlineTitle', { title }),
+            meta: (count) => translate(locale, 'presentation.outlineMeta', { count }),
+            step: (index, depth) =>
+              translate(locale, 'presentation.outlineStep', { index, depth }),
+            focus: (title) => translate(locale, 'presentation.outlineFocus', { title }),
+            revealed: translate(locale, 'presentation.outlineRevealed'),
+            notes: translate(locale, 'presentation.outlineNotes'),
+          },
+        })
         const bytes = new TextEncoder().encode(markdown)
         await writeExportFile(finalPath, Array.from(bytes))
         this.progress = 100

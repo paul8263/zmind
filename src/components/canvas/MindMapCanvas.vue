@@ -64,6 +64,7 @@ import { hasOpenTransientOverlay } from '@/lib/transientOverlay'
 import { useClipboardStore } from '@/stores/clipboard'
 import { useDocumentStore } from '@/stores/document'
 import { useFocusStore } from '@/stores/focus'
+import { usePresentationStore } from '@/stores/presentation'
 import { useSearchStore } from '@/stores/search'
 import { useUiStore } from '@/stores/ui'
 import { useViewportStore } from '@/stores/viewport'
@@ -136,6 +137,7 @@ interface ContextMenuItem {
 
 const docStore = useDocumentStore()
 const focusStore = useFocusStore()
+const presentationStore = usePresentationStore()
 const uiStore = useUiStore()
 const viewportStore = useViewportStore()
 const clipboard = useNodeClipboard()
@@ -205,7 +207,7 @@ const minimapViewport = computed(() => {
 })
 const activeLayout = computed(() => dropPreview.value?.layout ?? layout.value)
 const dimmedIds = computed(() => {
-  if (!focusStore.active || focusStore.display !== 'dim') return null
+  if (presentationStore.active || !focusStore.active || focusStore.display !== 'dim') return null
 
   const focusIds = focusStore.focusIds
   return new Set(layout.value.nodes.filter((node) => !focusIds.has(node.id)).map((node) => node.id))
@@ -245,8 +247,14 @@ const dimmedRelationshipIds = computed(() => {
       .map((relationship) => relationship.id),
   )
 })
-const layerBounds = computed(() => visibleViewport.value ?? activeLayout.value.bounds)
+const layerBounds = computed(() =>
+  presentationStore.active
+    ? activeLayout.value.bounds
+    : (visibleViewport.value ?? activeLayout.value.bounds),
+)
 const renderLayout = computed(() => {
+  if (presentationStore.focusAnimating) return activeLayout.value
+
   const viewport = visibleViewport.value
   if (!viewport) return activeLayout.value
 
@@ -292,10 +300,18 @@ const marqueeStyle = computed(() => {
 })
 const searchOpen = computed(() => searchStore.open)
 const selectedBoundaryId = computed(() =>
-  docStore.selectionKind === 'boundary' ? docStore.selectedEntityId : null,
+  presentationStore.active
+    ? null
+    : docStore.selectionKind === 'boundary'
+      ? docStore.selectedEntityId
+      : null,
 )
 const selectedRelationshipId = computed(() =>
-  docStore.selectionKind === 'relationship' ? docStore.selectedEntityId : null,
+  presentationStore.active
+    ? null
+    : docStore.selectionKind === 'relationship'
+      ? docStore.selectedEntityId
+      : null,
 )
 const editingRelationship = computed(() => {
   const id = editingRelationshipId.value
@@ -303,7 +319,11 @@ const editingRelationship = computed(() => {
   return layout.value.relationships.find((item) => item.id === id) ?? null
 })
 const selectedSummaryId = computed(() =>
-  docStore.selectionKind === 'summary' ? docStore.selectedEntityId : null,
+  presentationStore.active
+    ? null
+    : docStore.selectionKind === 'summary'
+      ? docStore.selectedEntityId
+      : null,
 )
 const activeSearchId = computed(() => (searchStore.open ? searchStore.activeMatchId : null))
 const searchMatchIds = computed(() => (searchStore.open ? searchStore.matchIds : EMPTY_IDS))
@@ -736,6 +756,8 @@ function nodeMemo(node: LayoutNode) {
     dimmedIds.value?.has(node.id) === true,
     docStore.selectedNodeIds.includes(node.id),
     docStore.selectedNodeId === node.id,
+    presentationStore.active,
+    presentationStore.activeNodeId === node.id,
     docStore.editingNodeId === node.id && docStore.editingSource === 'canvas',
     drag.value?.active === true && drag.value.nodeIds.includes(node.id),
     searchStateFor(node.id),
@@ -860,6 +882,7 @@ function unionRect(nodes: LayoutNode[]): Rect | null {
 }
 
 let savedFocusView: { x: number; y: number; scale: number; sheetId: string } | null = null
+let presentationResizeTimer: ReturnType<typeof setTimeout> | null = null
 
 function fitFocusToView() {
   const ids = focusStore.focusIds
@@ -900,6 +923,106 @@ watch(
   () => [focusStore.mode, focusStore.display],
   () => {
     if (focusStore.active) void nextTick(fitFocusToView)
+  },
+)
+
+function fitPresentationBounds(bounds: Rect, duration = 320) {
+  const { width, height } = containerSize()
+  if (!width || !height) return
+
+  const padding = 120
+  const fitScale = Math.min(
+    (width - padding * 2) / Math.max(bounds.width, 1),
+    (height - padding * 2) / Math.max(bounds.height, 1),
+    1.25,
+  )
+  const scale = Math.min(1.5, Math.max(0.2, fitScale))
+
+  presentationStore.setFocusAnimating(true)
+  viewportStore.animateTo(
+    {
+      x: (width - bounds.width * scale) / 2 - bounds.x * scale,
+      y: (height - bounds.height * scale) / 2 - bounds.y * scale,
+      scale,
+    },
+    duration,
+    () => presentationStore.setFocusAnimating(false),
+  )
+  hasFitted = true
+}
+
+function focusPresentationNode(node: LayoutNode, duration = 280) {
+  const { width, height } = containerSize()
+  if (!width || !height) return
+
+  const scale = Math.min(1.25, Math.max(0.6, viewportStore.scale))
+  presentationStore.setFocusAnimating(true)
+  viewportStore.animateTo(
+    {
+      x: width / 2 - (node.x + node.width / 2) * scale,
+      y: height / 2 - (node.y + node.height / 2) * scale,
+      scale,
+    },
+    duration,
+    () => presentationStore.setFocusAnimating(false),
+  )
+}
+
+function focusPresentationStep() {
+  if (!presentationStore.active) return
+
+  const step = presentationStore.currentStep
+  if (!step) return
+
+  const { width, height } = containerSize()
+  if (!width || !height) return
+
+  if (presentationStore.focusMode === 'node' && presentationStore.activeNodeId) {
+    const node = layout.value.byId.get(presentationStore.activeNodeId)
+    if (node) {
+      focusPresentationNode(node)
+      return
+    }
+  }
+
+  const nodes = step.focusIds
+    .map((id) => layout.value.byId.get(id))
+    .filter((node): node is LayoutNode => Boolean(node))
+  const bounds = unionRect(nodes)
+  if (bounds) fitPresentationBounds(bounds)
+  else fitToView()
+}
+
+function schedulePresentationRefit() {
+  if (presentationResizeTimer) clearTimeout(presentationResizeTimer)
+  presentationResizeTimer = setTimeout(() => {
+    presentationResizeTimer = null
+    nextTick(() => requestAnimationFrame(focusPresentationStep))
+  }, 150)
+}
+
+watch(
+  () => presentationStore.focusToken,
+  () => {
+    if (!presentationStore.active) return
+    nextTick(() => requestAnimationFrame(focusPresentationStep))
+  },
+)
+
+watch(
+  () => presentationStore.active,
+  (active) => {
+    if (!active) return
+    hasFitted = true
+    stopStartupAutoFit()
+    closeContextMenu()
+    searchStore.close()
+    shortcutsOpen.value = false
+    editingRelationshipId.value = null
+    cancelDrag()
+    stopRelationshipDrag(true)
+    cancelMarquee()
+    clearDropPreview()
   },
 )
 
@@ -982,6 +1105,7 @@ function closeContextMenu() {
 }
 
 function openContextMenu(kind: ContextMenuKind, nodeId: string | null, event: MouseEvent) {
+  if (presentationStore.active) return
   if (shortcutsOpen.value || drag.value?.active) return
 
   const fallbackX = window.innerWidth / 2
@@ -1063,6 +1187,8 @@ function onWindowBlur() {
 }
 
 function onWheel(event: WheelEvent) {
+  if (presentationStore.active) return
+
   const element = containerRef.value
   if (!element) return
 
@@ -1083,6 +1209,7 @@ function dismissTransientOverlay(): boolean {
 }
 
 function onBackgroundPointerDown(event: PointerEvent) {
+  if (presentationStore.active) return
   closeContextMenu()
   if (event.button !== 0 && event.button !== 1) return
   if (
@@ -1171,7 +1298,18 @@ function finishMarquee(): boolean {
   return true
 }
 
+function cancelMarquee() {
+  const state = marquee.value
+  if (!state) return
+
+  marquee.value = null
+  if (containerRef.value?.hasPointerCapture(state.pointerId)) {
+    containerRef.value.releasePointerCapture(state.pointerId)
+  }
+}
+
 function onNodeDragStart(id: string, event: PointerEvent) {
+  if (presentationStore.active) return
   const node = layout.value.byId.get(id)
   if (!node?.parentId || docStore.editingNodeId || focusStore.active) return
 
@@ -1503,6 +1641,8 @@ function selectRight(node?: LayoutNode) {
 }
 
 function onKeyDown(event: KeyboardEvent) {
+  if (presentationStore.active) return
+
   if (relationshipDrag.value) {
     if (event.key === 'Escape') {
       event.preventDefault()
@@ -1694,6 +1834,8 @@ function onKeyDown(event: KeyboardEvent) {
 }
 
 function ensureNodeVisible(nodeId: string) {
+  if (presentationStore.active) return
+
   const node = layout.value.byId.get(nodeId)
   if (!node) return
 
@@ -1718,6 +1860,7 @@ function ensureNodeVisible(nodeId: string) {
 }
 
 function onSelect(id: string, event: PointerEvent) {
+  if (presentationStore.active) return
   closeContextMenu()
   const order = layout.value.nodes.map((node) => node.id)
 
@@ -1810,18 +1953,22 @@ function openGuideFromShortcuts() {
 watch(
   () => docStore.selectedNodeId,
   (nodeId) => {
+    if (presentationStore.active) return
     if (nodeId) nextTick(() => ensureNodeVisible(nodeId))
   },
 )
 
 watch(
   () => docStore.doc.structure,
-  () => nextTick(() => fitToView()),
+  () => {
+    if (!presentationStore.active) nextTick(() => fitToView())
+  },
 )
 
 watch(
   () => docStore.activeSheetId,
   (sheetId, previousId) => {
+    if (presentationStore.active) return
     if (previousId) viewportStore.remember(previousId)
     editingRelationshipId.value = null
     closeContextMenu()
@@ -1838,7 +1985,9 @@ watch(
   },
 )
 
-watch([() => uiStore.outlineOpen, () => uiStore.inspectorOpen], () => nextTick(() => fitToView()))
+watch([() => uiStore.outlineOpen, () => uiStore.inspectorOpen], () => {
+  if (!presentationStore.active) nextTick(() => fitToView())
+})
 
 onMounted(() => {
   window.addEventListener('keydown', onKeyDown)
@@ -1847,14 +1996,18 @@ onMounted(() => {
   measureContainer()
   nextTick(() => {
     measureContainer()
-    fitToView()
+    if (!presentationStore.active) fitToView()
   })
 
   if (typeof ResizeObserver !== 'undefined' && containerRef.value) {
     resizeObserver = new ResizeObserver(() => {
       measureContainer()
       closeContextMenu()
-      if (!hasFitted || startupAutoFit) fitToView()
+      if (presentationStore.active) {
+        schedulePresentationRefit()
+      } else if (!hasFitted || startupAutoFit) {
+        fitToView()
+      }
     })
     resizeObserver.observe(containerRef.value)
 
@@ -1884,6 +2037,7 @@ onBeforeUnmount(() => {
   containerRef.value?.removeEventListener('keydown', stopStartupAutoFit, true)
   if (startupAutoFitTimer) clearTimeout(startupAutoFitTimer)
   if (interactionTimer) clearTimeout(interactionTimer)
+  if (presentationResizeTimer) clearTimeout(presentationResizeTimer)
 })
 </script>
 
@@ -1891,9 +2045,14 @@ onBeforeUnmount(() => {
   <div
     ref="containerRef"
     class="relative h-full w-full overflow-hidden outline-none select-none"
-    :class="{ 'cursor-grabbing': drag?.active || relationshipDrag }"
+    :class="{
+      'cursor-grabbing': drag?.active || relationshipDrag,
+      'pointer-events-none': presentationStore.active,
+    }"
     :style="{ backgroundColor: theme.canvasBg }"
     data-mindmap-canvas
+    :data-presentation-canvas="presentationStore.active ? 'true' : undefined"
+    :data-presentation-active-node="presentationStore.activeNodeId ?? undefined"
     :data-total-nodes="layout.nodes.length"
     :data-rendered-nodes="renderLayout.nodes.length"
     tabindex="-1"
@@ -1936,8 +2095,12 @@ onBeforeUnmount(() => {
         :key="node.id"
         v-memo="nodeMemo(node)"
         :node="node"
-        :selected="docStore.selectedNodeIds.includes(node.id)"
-        :primary="docStore.selectedNodeId === node.id"
+        :selected="
+          presentationStore.active
+            ? presentationStore.activeNodeId === node.id
+            : docStore.selectedNodeIds.includes(node.id)
+        "
+        :primary="!presentationStore.active && docStore.selectedNodeId === node.id"
         :editing="docStore.editingNodeId === node.id && docStore.editingSource === 'canvas'"
         :dragging="drag?.active && drag.nodeIds.includes(node.id)"
         :dimmed="dimmedIds?.has(node.id) === true"
@@ -2024,10 +2187,10 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <EmptyCanvasState v-if="isEmpty" />
+    <EmptyCanvasState v-if="isEmpty && !presentationStore.active" />
 
-    <CanvasBreadcrumb @select="onBreadcrumbSelect" />
-    <FocusStatusBar />
+    <CanvasBreadcrumb v-if="!presentationStore.active" @select="onBreadcrumbSelect" />
+    <FocusStatusBar v-if="!presentationStore.active" />
 
     <div
       v-if="marqueeStyle"
@@ -2079,7 +2242,7 @@ onBeforeUnmount(() => {
     </div>
 
     <CanvasMinimap
-      v-if="uiStore.minimapOpen && minimapViewport"
+      v-if="!presentationStore.active && uiStore.minimapOpen && minimapViewport"
       :layout="activeLayout"
       :viewport="minimapViewport"
       :selected-ids="docStore.selectedNodeIds"
@@ -2091,6 +2254,7 @@ onBeforeUnmount(() => {
     />
 
     <div
+      v-if="!presentationStore.active"
       class="absolute right-4 bottom-4 flex items-center gap-1 rounded-lg border border-border bg-card/90 p-1 text-card-foreground shadow-sm backdrop-blur select-none"
       @pointerdown.stop="closeContextMenu"
     >
@@ -2145,15 +2309,16 @@ onBeforeUnmount(() => {
     </div>
 
     <div
+      v-if="!presentationStore.active"
       class="pointer-events-none absolute bottom-4 left-4 rounded-md bg-card/80 px-2.5 py-1.5 text-[11px] text-muted-foreground shadow-sm backdrop-blur select-none"
     >
       {{ t('canvas.hint') }}
     </div>
 
-    <SearchBar />
+    <SearchBar v-if="!presentationStore.active" />
 
     <div
-      v-if="shortcutsOpen"
+      v-if="!presentationStore.active && shortcutsOpen"
       class="absolute inset-0 z-20 flex items-center justify-center bg-slate-900/20 p-6 backdrop-blur-[2px]"
       @pointerdown.stop
       @wheel.stop

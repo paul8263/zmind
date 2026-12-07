@@ -11,6 +11,7 @@ import {
   ListOrdered,
   ListTodo,
   Moon,
+  Play,
   Redo2,
   Save,
   SlidersHorizontal,
@@ -28,6 +29,8 @@ import FileDialogs from '@/components/file/FileDialogs.vue'
 import InspectorPanel from '@/components/inspector/InspectorPanel.vue'
 import OnboardingDialog from '@/components/onboarding/OnboardingDialog.vue'
 import OutlinePanel from '@/components/outline/OutlinePanel.vue'
+import LaserPointer from '@/components/presentation/LaserPointer.vue'
+import PresentationHud from '@/components/presentation/PresentationHud.vue'
 import SheetBar from '@/components/sheets/SheetBar.vue'
 import AppErrorOverlay from '@/components/system/AppErrorOverlay.vue'
 import ImagePreviewDialog from '@/components/system/ImagePreviewDialog.vue'
@@ -46,6 +49,7 @@ import { useDocumentStore } from '@/stores/document'
 import { useExportStore } from '@/stores/export'
 import { useFileStore } from '@/stores/file'
 import { useFocusStore } from '@/stores/focus'
+import { usePresentationStore } from '@/stores/presentation'
 import { useSearchStore } from '@/stores/search'
 import { useUiStore } from '@/stores/ui'
 
@@ -53,6 +57,7 @@ const docStore = useDocumentStore()
 const exportStore = useExportStore()
 const fileStore = useFileStore()
 const focusStore = useFocusStore()
+const presentationStore = usePresentationStore()
 const uiStore = useUiStore()
 const clipboard = useNodeClipboard()
 const searchStore = useSearchStore()
@@ -94,7 +99,17 @@ watchEffect(() => {
 
 watch(
   () => docStore.activeSheetId,
-  () => focusStore.exit(),
+  () => {
+    focusStore.exit()
+    if (presentationStore.active) void presentationStore.stop()
+  },
+)
+
+watch(
+  () => docStore.workbook.id,
+  () => {
+    if (presentationStore.active) void presentationStore.stop()
+  },
 )
 
 watch(
@@ -184,6 +199,15 @@ async function runTextEditCommand(
 }
 
 async function handleMenuAction(action: string) {
+  if (presentationStore.active) {
+    if (action === 'save') void fileStore.save()
+    else if (action === 'exit') {
+      await presentationStore.stop()
+      fileStore.requestExit()
+    }
+    return
+  }
+
   switch (action) {
     case 'new':
       fileStore.requestNew()
@@ -256,6 +280,22 @@ function onWindowContextMenu(event: MouseEvent) {
 }
 
 function onWindowKeyDown(event: KeyboardEvent) {
+  if (
+    !presentationStore.active &&
+    event.key === 'F5' &&
+    !event.shiftKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey &&
+    !event.isComposing
+  ) {
+    event.preventDefault()
+    void presentationStore.start()
+    return
+  }
+
+  if (presentationStore.active) return
+
   if (event.key === 'Escape' && recentOpen.value) {
     recentOpen.value = false
     return
@@ -372,9 +412,12 @@ onMounted(async () => {
         'menu-action',
         (event) => void handleMenuAction(event.payload),
       ).catch(() => undefined)
-      unlistenOpenFile = await listen<string>('open-file', (event) =>
-        fileStore.requestOpenPath(event.payload),
-      ).catch(() => undefined)
+      unlistenOpenFile = await listen<string>('open-file', (event) => {
+        void (async () => {
+          if (presentationStore.active) await presentationStore.stop()
+          fileStore.requestOpenPath(event.payload)
+        })()
+      }).catch(() => undefined)
       unlistenClose = await getCurrentWindow()
         .onCloseRequested((event) => {
           if (!fileStore.isDirty) return
@@ -415,8 +458,13 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex h-full flex-col bg-background text-foreground">
+  <div
+    class="flex h-full flex-col bg-background text-foreground"
+    :class="{ 'cursor-none': presentationStore.active && presentationStore.laserActive }"
+    :data-presentation="presentationStore.active ? 'true' : undefined"
+  >
     <header
+      v-if="!presentationStore.active"
       class="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-border bg-card px-4 text-card-foreground"
     >
       <div class="flex min-w-0 items-center gap-2">
@@ -666,6 +714,16 @@ onBeforeUnmount(() => {
             <ListTodo />
           </Button>
           <FocusMenu />
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            :title="t('presentation.start')"
+            :aria-label="t('presentation.start')"
+            data-start-presentation
+            @click="presentationStore.start()"
+          >
+            <Play />
+          </Button>
         </div>
 
         <div class="flex items-center gap-0.5 border-l border-border pl-2">
@@ -697,7 +755,9 @@ onBeforeUnmount(() => {
     </header>
 
     <main class="flex min-h-0 flex-1">
-      <OutlinePanel v-if="uiStore.outlineOpen && !uiStore.taskViewOpen" />
+      <OutlinePanel
+        v-if="!presentationStore.active && uiStore.outlineOpen && !uiStore.taskViewOpen"
+      />
 
       <div class="relative min-w-0 flex-1">
         <div
@@ -706,13 +766,21 @@ onBeforeUnmount(() => {
         >
           <MindMapCanvas />
         </div>
-        <TaskView v-if="uiStore.taskViewOpen" class="absolute inset-0 z-30" />
+        <TaskView
+          v-if="uiStore.taskViewOpen && !presentationStore.active"
+          class="absolute inset-0 z-30"
+        />
       </div>
 
-      <InspectorPanel v-if="uiStore.inspectorOpen && !uiStore.taskViewOpen" />
+      <InspectorPanel
+        v-if="!presentationStore.active && uiStore.inspectorOpen && !uiStore.taskViewOpen"
+      />
     </main>
 
-    <SheetBar />
+    <SheetBar v-if="!presentationStore.active" />
+
+    <PresentationHud v-if="presentationStore.active" />
+    <LaserPointer v-if="presentationStore.active && presentationStore.laserActive" />
 
     <FileDialogs />
     <OnboardingDialog />

@@ -5,6 +5,7 @@ import { imageMimeFromPath, imageRefFromProcessed, processImage } from '@/lib/im
 import { isDesktop, readBinaryFile } from '@/lib/fileBridge'
 import { useAssetStore } from '@/stores/assets'
 import { useDocumentStore } from '@/stores/document'
+import { usePresentationStore } from '@/stores/presentation'
 
 const IMAGE_PATTERN = /\.(png|jpe?g|webp|gif)$/i
 
@@ -19,6 +20,7 @@ export function useImageDrop() {
     try {
       unlisten = await getCurrentWindow().onDragDropEvent(async (event) => {
         if (event.payload.type !== 'drop') return
+        if (usePresentationStore().active) return
 
         const path = event.payload.paths.find((item) => IMAGE_PATTERN.test(item))
         const nodeId = docStore.selectedNodeId

@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { Download, FileCode2, FileText, Image as ImageIcon, Printer, X } from '@lucide/vue'
+import {
+  Download,
+  FileCode2,
+  FileText,
+  Image as ImageIcon,
+  Presentation,
+  Printer,
+  X,
+} from '@lucide/vue'
 import { ref } from 'vue'
 
 import { Button } from '@/components/ui/button'
@@ -94,6 +102,15 @@ function run(action: () => void | Promise<void>) {
       >
         <FileText class="size-3.5 text-muted-foreground" />
         <span>{{ t('export.markdown') }}</span>
+      </button>
+      <button
+        type="button"
+        class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-accent"
+        data-export-presentation-outline
+        @click="run(() => exportStore.exportPresentationOutline())"
+      >
+        <Presentation class="size-3.5 text-muted-foreground" />
+        <span>{{ t('export.presentationOutline') }}</span>
       </button>
       <button
         type="button"

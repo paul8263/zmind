@@ -62,6 +62,17 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     ],
   },
   {
+    titleKey: 'shortcuts.presentation',
+    items: [
+      { keys: 'F5', descriptionKey: 'shortcuts.startPresentation' },
+      { keys: 'Space / →', descriptionKey: 'shortcuts.nextLevel' },
+      { keys: '←', descriptionKey: 'shortcuts.prevLevel' },
+      { keys: '↑ / ↓', descriptionKey: 'shortcuts.focusTopic' },
+      { keys: 'L', descriptionKey: 'shortcuts.laser' },
+      { keys: 'Esc / Shift + F5', descriptionKey: 'shortcuts.exitPresentation' },
+    ],
+  },
+  {
     titleKey: 'shortcuts.canvas',
     items: [
       { keys: 'Drag background', descriptionKey: 'shortcuts.pan' },

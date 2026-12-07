@@ -296,6 +296,7 @@ function handleContextMenu(event: MouseEvent) {
       type="button"
       class="absolute top-1/2 -right-2.5 flex size-[18px] -translate-y-1/2 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-sm hover:bg-accent"
       :title="isCollapsed ? t('topic.expand') : t('topic.collapse')"
+      data-node-toggle
       @pointerdown.prevent.stop
       @click.stop="emit('toggle', node.id)"
     >

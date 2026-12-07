@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 
 import { BUILTIN_THEMES } from '@/domain/theme'
 import { useDocumentStore } from '@/stores/document'
+import { usePresentationStore } from '@/stores/presentation'
 import { useThemeStore } from '@/stores/theme'
 
 import { clearLayoutCache, useLayout } from './useLayout'
@@ -49,5 +50,21 @@ describe('useLayout', () => {
     const second = layout.value
     expect(second).not.toBe(first)
     expect(second.nodes[1].branchColor).toBe('#222222')
+  })
+
+  it('uses the presentation layout while presenting', async () => {
+    const { layout } = useLayout()
+    const presentationStore = usePresentationStore()
+    const fullCount = layout.value.nodes.length
+
+    await presentationStore.start()
+    expect(layout.value.nodes).toHaveLength(1)
+
+    presentationStore.next()
+    expect(layout.value.nodes.length).toBeGreaterThan(1)
+    expect(layout.value.nodes.length).toBeLessThan(fullCount)
+
+    await presentationStore.stop()
+    expect(layout.value.nodes).toHaveLength(fullCount)
   })
 })
