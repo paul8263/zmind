@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { GripVertical } from '@lucide/vue'
+import { GripVertical, LocateFixed } from '@lucide/vue'
 import { computed } from 'vue'
 
-import MarkerIcon from '@/components/markers/MarkerIcon.vue'
-import { PRIORITY_VALUES, PROGRESS_VALUES } from '@/domain/markers/catalog'
+import { MARKER_COLOR_HEX, PRIORITY_VALUES, PROGRESS_VALUES } from '@/domain/markers/catalog'
 import type { Marker } from '@/domain/model/types'
-import type { TaskItem, TaskStatus } from '@/domain/tasks/types'
+import type { TaskItem } from '@/domain/tasks/types'
 import { useI18n } from '@/i18n'
 
 import TaskMarkers from './TaskMarkers.vue'
@@ -18,7 +17,6 @@ const emit = defineEmits<{
   'toggle-done': [task: TaskItem]
   'set-progress': [task: TaskItem, value: string | null]
   'set-priority': [task: TaskItem, value: string | null]
-  'set-status': [task: TaskItem, value: TaskStatus]
   jump: [task: TaskItem]
   'drag-start': [task: TaskItem, event: PointerEvent]
 }>()
@@ -34,6 +32,8 @@ const priorityMarker = computed<Marker | null>(() => {
     value: String(props.task.priority),
   }
 })
+
+const priorityColorHex = computed(() => MARKER_COLOR_HEX[priorityMarker.value?.color ?? 'gray'])
 
 const location = computed(() => {
   const parts = [props.task.sheetTitle, props.task.branchTitle || t('tasks.centralTopic')]
@@ -57,10 +57,6 @@ function onProgressChange(event: Event) {
   emit('set-progress', props.task, value || null)
 }
 
-function onStatusChange(event: Event) {
-  emit('set-status', props.task, (event.target as HTMLSelectElement).value as TaskStatus)
-}
-
 function onDragHandlePointerDown(event: PointerEvent) {
   if (event.button !== 0) return
   emit('drag-start', props.task, event)
@@ -70,7 +66,12 @@ function onCardPointerDown(event: PointerEvent) {
   if (event.button !== 0) return
 
   const target = event.target
-  if (target instanceof HTMLElement && target.closest('button, input, select, textarea, a')) return
+  if (
+    target instanceof HTMLElement &&
+    target.closest('button, input, select, textarea, a, label')
+  ) {
+    return
+  }
 
   event.preventDefault()
   emit('drag-start', props.task, event)
@@ -114,6 +115,17 @@ function onCardPointerDown(event: PointerEvent) {
 
       <button
         type="button"
+        class="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        :title="t('tasks.jump')"
+        :aria-label="t('tasks.jump')"
+        data-task-jump
+        @click="emit('jump', task)"
+      >
+        <LocateFixed class="size-3.5" />
+      </button>
+
+      <button
+        type="button"
         class="flex size-5 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:cursor-grabbing"
         :title="t('tasks.drag')"
         :aria-label="t('tasks.drag')"
@@ -124,65 +136,56 @@ function onCardPointerDown(event: PointerEvent) {
       </button>
     </div>
 
-    <div class="mt-2 flex items-center gap-1.5">
-      <MarkerIcon v-if="priorityMarker" :marker="priorityMarker" :size="14" />
+    <div class="mt-2 flex items-end gap-2">
+      <label class="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span class="text-[9px] font-medium tracking-wide text-muted-foreground uppercase">
+          {{ t('tasks.priority') }}
+        </span>
+        <div class="flex items-center gap-1">
+          <span
+            v-if="priorityMarker"
+            class="size-2 shrink-0 rounded-full"
+            :style="{ backgroundColor: priorityColorHex }"
+          ></span>
+          <select
+            class="h-6 min-w-0 flex-1 cursor-pointer rounded border border-border bg-background px-1 text-[11px] text-foreground outline-none hover:bg-accent focus:ring-2 focus:ring-sky-200 dark:focus:ring-sky-800"
+            :value="task.priority === null ? '' : String(task.priority)"
+            :aria-label="t('tasks.setPriority')"
+            data-task-priority
+            @change="onPriorityChange"
+          >
+            <option value="">{{ t('tasks.priority.none') }}</option>
+            <option v-for="value in PRIORITY_VALUES" :key="value" :value="value">
+              {{ t('tasks.priorityValue', { value }) }}
+            </option>
+          </select>
+        </div>
+      </label>
 
-      <select
-        class="h-6 w-20 shrink-0 cursor-pointer rounded border border-border bg-background px-1 text-[11px] text-foreground outline-none hover:bg-accent focus:ring-2 focus:ring-sky-200 dark:focus:ring-sky-800"
-        :value="task.priority === null ? '' : String(task.priority)"
-        :aria-label="t('tasks.setPriority')"
-        data-task-priority
-        @change="onPriorityChange"
-      >
-        <option value="">{{ t('tasks.priority.none') }}</option>
-        <option v-for="value in PRIORITY_VALUES" :key="value" :value="value">
-          {{ t('tasks.priorityValue', { value }) }}
-        </option>
-      </select>
-
-      <div class="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted">
-        <div
-          class="h-full rounded-full bg-emerald-500 transition-[width]"
-          :style="{ width: `${task.progress ?? 0}%` }"
-        ></div>
-      </div>
-
-      <select
-        class="h-6 w-20 shrink-0 cursor-pointer rounded border border-border bg-background px-1 text-[11px] text-foreground outline-none hover:bg-accent focus:ring-2 focus:ring-sky-200 dark:focus:ring-sky-800"
-        :value="task.progress === null ? '' : String(task.progress)"
-        :aria-label="t('tasks.setProgress')"
-        data-task-progress
-        @change="onProgressChange"
-      >
-        <option value="">{{ t('tasks.progress.none') }}</option>
-        <option v-for="value in PROGRESS_VALUES" :key="value" :value="value">
-          {{ t('tasks.progressValue', { value }) }}
-        </option>
-      </select>
+      <label class="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span class="text-[9px] font-medium tracking-wide text-muted-foreground uppercase">
+          {{ t('tasks.progress') }}
+        </span>
+        <select
+          class="h-6 w-full cursor-pointer rounded border border-border bg-background px-1 text-[11px] text-foreground outline-none hover:bg-accent focus:ring-2 focus:ring-sky-200 dark:focus:ring-sky-800"
+          :value="task.progress === null ? '' : String(task.progress)"
+          :aria-label="t('tasks.setProgress')"
+          data-task-progress
+          @change="onProgressChange"
+        >
+          <option value="">{{ t('tasks.progress.none') }}</option>
+          <option v-for="value in PROGRESS_VALUES" :key="value" :value="value">
+            {{ t('tasks.progressValue', { value }) }}
+          </option>
+        </select>
+      </label>
     </div>
 
-    <div class="mt-2 flex items-center justify-between gap-2">
-      <select
-        class="h-6 cursor-pointer rounded border border-border bg-background px-1 text-[11px] text-foreground outline-none hover:bg-accent focus:ring-2 focus:ring-sky-200 dark:focus:ring-sky-800"
-        :value="task.status"
-        :aria-label="t('tasks.setStatus')"
-        data-task-status-select
-        @change="onStatusChange"
-      >
-        <option value="todo">{{ t('tasks.status.todo') }}</option>
-        <option value="doing">{{ t('tasks.status.doing') }}</option>
-        <option value="done">{{ t('tasks.status.done') }}</option>
-      </select>
-
-      <button
-        type="button"
-        class="rounded px-1.5 py-0.5 text-[10px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-        :title="t('tasks.jump')"
-        data-task-jump
-        @click="emit('jump', task)"
-      >
-        {{ t('tasks.jump') }}
-      </button>
+    <div class="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-muted">
+      <div
+        class="h-full rounded-full bg-emerald-500 transition-[width]"
+        :style="{ width: `${task.progress ?? 0}%` }"
+      ></div>
     </div>
   </article>
 </template>

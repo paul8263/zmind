@@ -63,10 +63,6 @@ function progressForStatus(task: TaskItem, status: TaskStatus): string {
   return '50'
 }
 
-function onSetStatus(task: TaskItem, status: TaskStatus) {
-  emit('set-progress', task, progressForStatus(task, status))
-}
-
 function onSetProgress(task: TaskItem, value: string | null) {
   emit('set-progress', task, value)
 }
@@ -211,7 +207,6 @@ onBeforeUnmount(stopDragging)
               @toggle-done="emit('toggle-done', $event)"
               @set-progress="onSetProgress"
               @set-priority="onSetPriority"
-              @set-status="onSetStatus"
               @jump="emit('jump', $event)"
               @drag-start="onCardDragStart"
             />
@@ -227,7 +222,6 @@ onBeforeUnmount(stopDragging)
             @toggle-done="emit('toggle-done', $event)"
             @set-progress="onSetProgress"
             @set-priority="onSetPriority"
-            @set-status="onSetStatus"
             @jump="emit('jump', $event)"
             @drag-start="onCardDragStart"
           />

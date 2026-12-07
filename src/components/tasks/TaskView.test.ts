@@ -82,7 +82,7 @@ describe('TaskView', () => {
     })
   })
 
-  it('switches to the board and changes status from a card', async () => {
+  it('switches to the board and changes progress from a card', async () => {
     const { wrapper, docStore, first, task } = mountView()
 
     await wrapper.find('[data-task-view-board]').trigger('click')
@@ -91,7 +91,7 @@ describe('TaskView', () => {
     const card = wrapper.find(`[data-task-card="${first.id}:${task.id}"]`)
     expect(card.find('[data-task-markers] [data-marker-icon]').exists()).toBe(true)
 
-    await card.find('[data-task-status-select]').setValue('done')
+    await card.find('[data-task-progress]').setValue('100')
 
     expect(findNode(docStore.doc.root, task.id)?.markers).toContainEqual({
       type: 'progress',
