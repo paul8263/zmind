@@ -111,7 +111,6 @@ test('groups board columns by priority and hides the status grouping option', as
 
   await page.locator('[data-task-group-by]').selectOption('priority')
 
-  await expect(page.locator('[data-task-board-grouping]')).toContainText('按优先级')
   await expect(page.locator('[data-task-board-group-header]')).toHaveCount(2)
   await expect(
     page.locator('[data-task-board-group-header]').filter({ hasText: 'P1' }),

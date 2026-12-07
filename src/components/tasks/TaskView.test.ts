@@ -119,15 +119,6 @@ describe('TaskView', () => {
 
     expect(uiStore.taskGroupBy).toBe('none')
     expect(wrapper.find('[data-task-group-by] option[value="status"]').exists()).toBe(false)
-    expect(wrapper.find('[data-task-board-grouping]').exists()).toBe(false)
-  })
-
-  it('shows the active grouping in board mode', async () => {
-    const { wrapper } = mountView()
-
-    await wrapper.find('[data-task-view-board]').trigger('click')
-
-    expect(wrapper.find('[data-task-board-grouping]').exists()).toBe(true)
   })
 
   it('jumps to the task sheet and closes the view', async () => {

@@ -81,11 +81,6 @@ const groupByOptions = computed(() =>
     : allGroupByOptions,
 )
 
-const activeGroupLabel = computed(() => {
-  const option = allGroupByOptions.find((item) => item.value === uiStore.taskGroupBy)
-  return option ? t(option.labelKey) : ''
-})
-
 watch(
   () => uiStore.taskViewMode,
   (mode) => {
@@ -222,14 +217,6 @@ function onGroupByChange(event: Event) {
               </option>
             </select>
           </label>
-
-          <span
-            v-if="uiStore.taskViewMode === 'board' && uiStore.taskGroupBy !== 'none'"
-            class="hidden rounded-full bg-sky-500/10 px-2 py-0.5 text-[10px] text-sky-700 lg:inline dark:text-sky-300"
-            data-task-board-grouping
-          >
-            {{ t('tasks.currentGrouping', { group: activeGroupLabel }) }}
-          </span>
 
           <span
             v-if="uiStore.taskViewMode === 'board'"
