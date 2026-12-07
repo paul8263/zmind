@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  BookOpen,
   Check,
   ClipboardPaste,
   Copy,
@@ -239,8 +240,7 @@ const dimmedRelationshipIds = computed(() => {
   return new Set(
     docStore.doc.relationships
       .filter(
-        (relationship) =>
-          !focusIds.has(relationship.fromId) || !focusIds.has(relationship.toId),
+        (relationship) => !focusIds.has(relationship.fromId) || !focusIds.has(relationship.toId),
       )
       .map((relationship) => relationship.id),
   )
@@ -1802,6 +1802,11 @@ function closeShortcuts() {
   nextTick(() => containerRef.value?.focus({ preventScroll: true }))
 }
 
+function openGuideFromShortcuts() {
+  shortcutsOpen.value = false
+  uiStore.openOnboarding()
+}
+
 watch(
   () => docStore.selectedNodeId,
   (nodeId) => {
@@ -2132,6 +2137,7 @@ onBeforeUnmount(() => {
         size="icon-sm"
         :aria-label="t('canvas.shortcuts')"
         :title="t('canvas.shortcutsTitle')"
+        data-open-shortcuts
         @click="shortcutsOpen = true"
       >
         <KeyboardIcon />
@@ -2163,14 +2169,28 @@ onBeforeUnmount(() => {
               {{ t('canvas.shortcutsCloseHint') }}
             </p>
           </div>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            :aria-label="t('app.close')"
-            @click="closeShortcuts"
-          >
-            <X />
-          </Button>
+          <div class="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              class="gap-1 text-xs"
+              :title="t('app.guide')"
+              :aria-label="t('app.guide')"
+              data-open-onboarding
+              @click="openGuideFromShortcuts"
+            >
+              <BookOpen class="size-3.5" />
+              {{ t('app.guide') }}
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              :aria-label="t('app.close')"
+              @click="closeShortcuts"
+            >
+              <X />
+            </Button>
+          </div>
         </div>
 
         <div class="grid max-h-[70vh] gap-x-8 gap-y-5 overflow-auto p-5 sm:grid-cols-2">

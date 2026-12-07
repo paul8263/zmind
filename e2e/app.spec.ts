@@ -327,6 +327,7 @@ test('shows the empty state for a new document', async ({ page }) => {
 })
 
 test('opens the guide and export menu', async ({ page }) => {
+  await page.locator('[data-open-shortcuts]').click()
   await page.locator('[data-open-onboarding]').click()
   await expect(page.locator('[data-onboarding]')).toBeVisible()
   await page.locator('[data-onboarding-start]').click()
@@ -889,6 +890,7 @@ test('loads the example into the current canvas only', async ({ page }) => {
   await page.locator('[data-node-editor]').press('Enter')
   await expect(canvas.locator('[data-node-content]').getByText('Second sheet topic')).toBeVisible()
 
+  await page.locator('[data-open-shortcuts]').click()
   await page.locator('[data-open-onboarding]').click()
   await page.locator('[data-onboarding-example]').click()
 

@@ -2,7 +2,6 @@
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
-  BookOpen,
   FileInput,
   FilePlus2,
   FolderOpen,
@@ -486,7 +485,6 @@ onBeforeUnmount(() => {
             <FileInput />
           </Button>
           <ExportMenu />
-          <FocusMenu />
           <div class="relative">
             <Button
               variant="ghost"
@@ -645,17 +643,6 @@ onBeforeUnmount(() => {
           <Button
             variant="ghost"
             size="icon-sm"
-            :class="{ 'bg-accent text-accent-foreground': uiStore.taskViewOpen }"
-            :title="t('app.tasks')"
-            :aria-label="t('app.tasks')"
-            data-toggle-tasks
-            @click="uiStore.toggleTaskView()"
-          >
-            <ListTodo />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
             :class="{ 'bg-accent text-accent-foreground': uiStore.inspectorOpen }"
             :title="t('app.inspector')"
             :aria-label="t('app.inspector')"
@@ -664,6 +651,24 @@ onBeforeUnmount(() => {
           >
             <SlidersHorizontal />
           </Button>
+        </div>
+
+        <div class="flex items-center gap-0.5 border-l border-border pl-2">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            :class="{ 'bg-accent text-accent-foreground': uiStore.taskViewOpen }"
+            :title="t('app.tasks')"
+            :aria-label="t('app.tasks')"
+            data-toggle-tasks
+            @click="uiStore.toggleTaskView()"
+          >
+            <ListTodo />
+          </Button>
+          <FocusMenu />
+        </div>
+
+        <div class="flex items-center gap-0.5 border-l border-border pl-2">
           <Button
             variant="ghost"
             size="icon-sm"
@@ -686,16 +691,6 @@ onBeforeUnmount(() => {
           >
             <Languages class="size-3.5" />
             {{ uiStore.locale === 'zh' ? 'EN' : '中' }}
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            :title="t('app.guide')"
-            :aria-label="t('app.guide')"
-            data-open-onboarding
-            @click="uiStore.openOnboarding()"
-          >
-            <BookOpen />
           </Button>
         </div>
       </div>
