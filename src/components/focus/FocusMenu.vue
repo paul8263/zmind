@@ -1,42 +1,23 @@
 <script setup lang="ts">
-import { Focus, X } from '@lucide/vue'
-import { ref, watch } from 'vue'
+import { Focus, LogOut, X } from '@lucide/vue'
 
 import { Button } from '@/components/ui/button'
-import { MARKER_TYPES, PRIORITY_VALUES, PROGRESS_VALUES } from '@/domain/markers/catalog'
 import type { FocusDisplay, FocusMode } from '@/domain/focus/focus'
+import { MARKER_TYPES, PRIORITY_VALUES, PROGRESS_VALUES } from '@/domain/markers/catalog'
 import { useI18n } from '@/i18n'
 import { useFocusStore } from '@/stores/focus'
 
 const focusStore = useFocusStore()
 const { t } = useI18n()
-const open = ref(false)
 
 const modes: FocusMode[] = ['branch', 'filter']
 const displays: FocusDisplay[] = ['dim', 'hide']
-
-function togglePanel() {
-  open.value = !open.value
-  if (open.value && !focusStore.active) focusStore.enter('branch')
-}
-
-function exit() {
-  focusStore.exit()
-  open.value = false
-}
 
 function activeClass(active: boolean) {
   return active
     ? 'border-sky-400 bg-sky-50 text-sky-700 dark:bg-sky-500/20 dark:text-sky-100'
     : 'border-border text-muted-foreground hover:bg-accent hover:text-foreground'
 }
-
-watch(
-  () => focusStore.active,
-  (active) => {
-    if (!active) open.value = false
-  },
-)
 </script>
 
 <template>
@@ -49,15 +30,19 @@ watch(
       :aria-label="t('focus.title')"
       :aria-pressed="focusStore.active"
       data-focus-toggle
-      @click="togglePanel"
+      @click="focusStore.togglePanel"
     >
       <Focus />
     </Button>
 
-    <div v-if="open" class="fixed inset-0 z-20" @pointerdown="open = false"></div>
+    <div
+      v-if="focusStore.panelOpen"
+      class="fixed inset-0 z-20"
+      @pointerdown="focusStore.closePanel()"
+    ></div>
 
     <div
-      v-if="open"
+      v-if="focusStore.panelOpen"
       class="absolute top-full right-0 z-30 mt-1 w-72 rounded-lg border border-border bg-card p-2 text-card-foreground shadow-xl"
       data-focus-panel
     >
@@ -66,10 +51,10 @@ watch(
         <button
           type="button"
           class="flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
-          :title="t('focus.exit')"
-          :aria-label="t('focus.exit')"
-          data-focus-exit
-          @click="exit"
+          :title="t('focus.closePanel')"
+          :aria-label="t('focus.closePanel')"
+          data-focus-close
+          @click="focusStore.closePanel()"
         >
           <X class="size-3.5" />
         </button>
@@ -189,6 +174,16 @@ watch(
           {{ t('focus.noMatches') }}
         </p>
       </div>
+
+      <button
+        type="button"
+        class="mt-2 flex w-full items-center justify-center gap-1.5 rounded-md border border-red-200 py-1.5 text-[11px] text-red-600 transition-colors hover:bg-red-50 dark:border-red-500/30 dark:text-red-300 dark:hover:bg-red-500/10"
+        data-focus-exit
+        @click="focusStore.exit()"
+      >
+        <LogOut class="size-3.5" />
+        {{ t('focus.exit') }}
+      </button>
     </div>
   </div>
 </template>

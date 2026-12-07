@@ -713,6 +713,27 @@ test('offers focused export and exits focus when switching sheets', async ({ pag
   await expect(page.locator('[data-focus-toggle]')).toHaveAttribute('aria-pressed', 'false')
 })
 
+test('keeps focus active when closing the panel and exits from the status bar', async ({
+  page,
+}) => {
+  await page.locator('[data-node-id][data-depth="1"]').first().click()
+  await page.locator('[data-focus-toggle]').click()
+
+  await page.locator('[data-focus-close]').click()
+  await expect(page.locator('[data-focus-panel]')).toHaveCount(0)
+  await expect(page.locator('[data-focus-toggle]')).toHaveAttribute('aria-pressed', 'true')
+
+  const status = page.locator('[data-focus-status]')
+  await expect(status).toBeVisible()
+  await status.locator('[data-focus-settings]').click()
+  await expect(page.locator('[data-focus-panel]')).toBeVisible()
+  await page.locator('[data-focus-close]').click()
+
+  await page.locator('[data-focus-status-exit]').click()
+  await expect(page.locator('[data-focus-toggle]')).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.locator('[data-focus-status]')).toHaveCount(0)
+})
+
 test('previews the drop position and reflows nodes while dragging', async ({ page }) => {
   const nodes = page.locator('[data-node-id][data-depth="2"]')
   const source = nodes.nth(0)

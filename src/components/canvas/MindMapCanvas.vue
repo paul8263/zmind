@@ -72,6 +72,7 @@ import CanvasBreadcrumb from './CanvasBreadcrumb.vue'
 import CanvasMinimap from './CanvasMinimap.vue'
 import ConnectionLayer from './ConnectionLayer.vue'
 import EmptyCanvasState from './EmptyCanvasState.vue'
+import FocusStatusBar from '@/components/focus/FocusStatusBar.vue'
 import GuideLayer from './GuideLayer.vue'
 import RelationshipLabelEditor from './RelationshipLabelEditor.vue'
 import RelationshipLayer from './RelationshipLayer.vue'
@@ -2021,6 +2022,7 @@ onBeforeUnmount(() => {
     <EmptyCanvasState v-if="isEmpty" />
 
     <CanvasBreadcrumb @select="onBreadcrumbSelect" />
+    <FocusStatusBar />
 
     <div
       v-if="marqueeStyle"

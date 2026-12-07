@@ -23,6 +23,25 @@ describe('focus store', () => {
     expect(focusStore.layoutSheet.root.id).toBe(docStore.doc.root.id)
   })
 
+  it('keeps focus active when the panel closes', () => {
+    const focusStore = useFocusStore()
+
+    focusStore.togglePanel()
+    expect(focusStore.active).toBe(true)
+    expect(focusStore.panelOpen).toBe(true)
+
+    focusStore.closePanel()
+    expect(focusStore.active).toBe(true)
+    expect(focusStore.panelOpen).toBe(false)
+
+    focusStore.openPanel()
+    expect(focusStore.panelOpen).toBe(true)
+
+    focusStore.exit()
+    expect(focusStore.active).toBe(false)
+    expect(focusStore.panelOpen).toBe(false)
+  })
+
   it('resets state on exit', () => {
     const focusStore = useFocusStore()
     focusStore.enter('filter')

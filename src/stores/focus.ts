@@ -11,14 +11,13 @@ import type { MarkerType, MindMapSheet } from '@/domain/model/types'
 import { useDocumentStore } from './document'
 
 function toggleValue<T>(values: T[], value: T): T[] {
-  return values.includes(value)
-    ? values.filter((item) => item !== value)
-    : [...values, value]
+  return values.includes(value) ? values.filter((item) => item !== value) : [...values, value]
 }
 
 export const useFocusStore = defineStore('focus', {
   state: () => ({
     active: false,
+    panelOpen: false,
     mode: 'branch' as FocusMode,
     display: 'dim' as FocusDisplay,
     markerTypes: [] as MarkerType[],
@@ -28,9 +27,7 @@ export const useFocusStore = defineStore('focus', {
   getters: {
     hasFilters(state): boolean {
       return (
-        state.markerTypes.length > 0 ||
-        state.priorities.length > 0 ||
-        state.progress.length > 0
+        state.markerTypes.length > 0 || state.priorities.length > 0 || state.progress.length > 0
       )
     },
     focusIds(state): Set<string> {
@@ -65,8 +62,20 @@ export const useFocusStore = defineStore('focus', {
       this.active = true
       this.mode = mode
     },
+    togglePanel() {
+      if (!this.active) this.enter('branch')
+      this.panelOpen = !this.panelOpen
+    },
+    openPanel() {
+      if (!this.active) this.enter('branch')
+      this.panelOpen = true
+    },
+    closePanel() {
+      this.panelOpen = false
+    },
     exit() {
       this.active = false
+      this.panelOpen = false
       this.mode = 'branch'
       this.display = 'dim'
       this.markerTypes = []
