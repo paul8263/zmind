@@ -971,13 +971,21 @@ function focusPresentationNode(node: LayoutNode, duration = 280) {
 function focusPresentationStep() {
   if (!presentationStore.active) return
 
-  const step = presentationStore.currentStep
-  if (!step) return
-
   const { width, height } = containerSize()
   if (!width || !height) return
 
-  if (presentationStore.focusMode === 'node' && presentationStore.activeNodeId) {
+  if (presentationStore.focusMode === 'reveal') {
+    const nodes = presentationStore.revealedIds
+      .map((id) => layout.value.byId.get(id))
+      .filter((node): node is LayoutNode => Boolean(node))
+    const bounds = unionRect(nodes)
+    if (bounds) {
+      fitPresentationBounds(bounds)
+      return
+    }
+  }
+
+  if (presentationStore.activeNodeId) {
     const node = layout.value.byId.get(presentationStore.activeNodeId)
     if (node) {
       focusPresentationNode(node)
@@ -985,12 +993,7 @@ function focusPresentationStep() {
     }
   }
 
-  const nodes = step.focusIds
-    .map((id) => layout.value.byId.get(id))
-    .filter((node): node is LayoutNode => Boolean(node))
-  const bounds = unionRect(nodes)
-  if (bounds) fitPresentationBounds(bounds)
-  else fitToView()
+  fitToView()
 }
 
 function schedulePresentationRefit() {

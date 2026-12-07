@@ -3,7 +3,14 @@ import { describe, expect, it } from 'vitest'
 import { createBlankSheet, createTopic } from '@/domain/model/document'
 import type { MindMapSheet, TopicNode } from '@/domain/model/types'
 
-import { buildPresentationSheet, buildPresentationSteps, maxDepth } from './script'
+import {
+  buildBranchWalkSteps,
+  buildPresentationSheet,
+  nextBranchStep,
+  prevBranchStep,
+  siblingIds,
+  walkOrder,
+} from './script'
 
 function makeSheet(): MindMapSheet {
   const sheet = createBlankSheet('Demo', 'Root')
@@ -18,77 +25,166 @@ function makeSheet(): MindMapSheet {
   return sheet
 }
 
-function findOrNull(root: TopicNode, title: string): TopicNode | null {
+function findTitleOrNull(root: TopicNode, title: string): TopicNode | null {
   if (root.title === title) return root
   for (const child of root.children) {
-    const found = findOrNull(child, title)
+    const found = findTitleOrNull(child, title)
     if (found) return found
   }
   return null
 }
 
-function find(root: TopicNode, title: string): TopicNode {
-  const node = findOrNull(root, title)
+function findTitle(root: TopicNode, title: string): TopicNode {
+  const node = findTitleOrNull(root, title)
   if (!node) throw new Error(`Missing node ${title}`)
   return node
 }
 
-describe('presentation script', () => {
-  it('builds one step per level, starting from the root', () => {
+describe('presentation branch script', () => {
+  it('walks the tree in pre-order', () => {
     const sheet = makeSheet()
-    const steps = buildPresentationSteps(sheet)
-
-    expect(steps).toHaveLength(3)
-    expect(steps[0].focusIds).toEqual([sheet.root.id])
-    expect(steps[1].focusIds).toEqual([find(sheet.root, 'A').id, find(sheet.root, 'B').id])
-    expect(steps[2].focusIds).toEqual([
-      find(sheet.root, 'A1').id,
-      find(sheet.root, 'A2').id,
-      find(sheet.root, 'B1').id,
+    expect(walkOrder(sheet.root).map((node) => node.title)).toEqual([
+      'Root',
+      'A',
+      'A1',
+      'A2',
+      'B',
+      'B1',
     ])
-    expect(steps[1].activeNodeId).toBe(find(sheet.root, 'A').id)
   })
 
-  it('keeps a single step for a root-only sheet', () => {
-    const sheet = createBlankSheet('Demo', 'Root')
-    expect(buildPresentationSteps(sheet)).toHaveLength(1)
-    expect(maxDepth(sheet.root)).toBe(0)
-  })
-
-  it('ignores author-collapsed branches when building steps', () => {
+  it('expands only the active node and focuses its first child', () => {
     const sheet = makeSheet()
-    find(sheet.root, 'A').collapsed = true
+    const result = nextBranchStep(sheet, {
+      activeNodeId: sheet.root.id,
+      expandedIds: new Set(),
+    })
 
-    const steps = buildPresentationSteps(sheet)
-    expect(steps).toHaveLength(3)
-    expect(steps[2].focusIds).toContain(find(sheet.root, 'A1').id)
+    expect(result).not.toBeNull()
+    expect(result?.activeNodeId).toBe(findTitle(sheet.root, 'A').id)
+    expect(result?.revealedIds).toEqual([
+      findTitle(sheet.root, 'A').id,
+      findTitle(sheet.root, 'B').id,
+    ])
+    expect(result?.focusMode).toBe('reveal')
+    expect(result?.expandedIds.has(sheet.root.id)).toBe(true)
+    expect(result?.expandedIds.has(findTitle(sheet.root, 'A').id)).toBe(false)
   })
 
-  it('collapses nodes below the reveal depth without mutating the source sheet', () => {
+  it('drills into an already expanded node without revealing siblings again', () => {
     const sheet = makeSheet()
-    const a = find(sheet.root, 'A')
-    a.collapsed = true
+    const a = findTitle(sheet.root, 'A')
+    const result = nextBranchStep(sheet, {
+      activeNodeId: a.id,
+      expandedIds: new Set([sheet.root.id]),
+    })
 
-    const shallow = buildPresentationSheet(sheet, 0)
-    expect(shallow.root.collapsed).toBe(true)
+    expect(result?.activeNodeId).toBe(findTitle(sheet.root, 'A1').id)
+    expect(result?.revealedIds).toEqual([
+      findTitle(sheet.root, 'A1').id,
+      findTitle(sheet.root, 'A2').id,
+    ])
+    expect(result?.focusMode).toBe('reveal')
+  })
+
+  it('moves to the next sibling, then to the next branch', () => {
+    const sheet = makeSheet()
+    const expanded = new Set([sheet.root.id, findTitle(sheet.root, 'A').id])
+
+    const next = nextBranchStep(sheet, {
+      activeNodeId: findTitle(sheet.root, 'A1').id,
+      expandedIds: expanded,
+    })
+    expect(next?.activeNodeId).toBe(findTitle(sheet.root, 'A2').id)
+    expect(next?.revealedIds).toEqual([])
+    expect(next?.focusMode).toBe('node')
+
+    const branch = nextBranchStep(sheet, {
+      activeNodeId: findTitle(sheet.root, 'A2').id,
+      expandedIds: expanded,
+    })
+    expect(branch?.activeNodeId).toBe(findTitle(sheet.root, 'B').id)
+    expect(branch?.revealedIds).toEqual([])
+  })
+
+  it('steps back by collapsing the active node, then by focusing its parent', () => {
+    const sheet = makeSheet()
+    const a = findTitle(sheet.root, 'A')
+
+    const collapsed = prevBranchStep(sheet, {
+      activeNodeId: a.id,
+      expandedIds: new Set([sheet.root.id, a.id]),
+    })
+    expect(collapsed?.activeNodeId).toBe(a.id)
+    expect(collapsed?.expandedIds.has(a.id)).toBe(false)
+    expect(collapsed?.focusMode).toBe('step')
+
+    const parent = prevBranchStep(sheet, {
+      activeNodeId: findTitle(sheet.root, 'A1').id,
+      expandedIds: new Set([sheet.root.id, a.id]),
+    })
+    expect(parent?.activeNodeId).toBe(a.id)
+    expect(parent?.focusMode).toBe('node')
+
+    const a1 = findTitle(sheet.root, 'A1')
+    const nested = prevBranchStep(sheet, {
+      activeNodeId: a.id,
+      expandedIds: new Set([sheet.root.id, a.id, a1.id]),
+    })
+    expect(nested?.expandedIds.has(a1.id)).toBe(false)
+
+    expect(
+      prevBranchStep(sheet, {
+        activeNodeId: sheet.root.id,
+        expandedIds: new Set(),
+      }),
+    ).toBeNull()
+  })
+
+  it('resolves sibling ids for focus switching', () => {
+    const sheet = makeSheet()
+    expect(siblingIds(sheet.root, findTitle(sheet.root, 'A1').id)).toEqual([
+      findTitle(sheet.root, 'A1').id,
+      findTitle(sheet.root, 'A2').id,
+    ])
+    expect(siblingIds(sheet.root, sheet.root.id)).toEqual([])
+  })
+
+  it('builds a sheet that collapses nodes outside the expanded set', () => {
+    const sheet = makeSheet()
+    const a = findTitle(sheet.root, 'A')
+
+    const rootOnly = buildPresentationSheet(sheet, new Set())
+    expect(rootOnly.root.collapsed).toBe(true)
+    expect(findTitle(rootOnly.root, 'A').collapsed).toBe(true)
+
+    const rootExpanded = buildPresentationSheet(sheet, new Set([sheet.root.id]))
+    expect(rootExpanded.root.collapsed).toBe(false)
+    expect(findTitle(rootExpanded.root, 'A').collapsed).toBe(true)
+    expect(findTitle(rootExpanded.root, 'B').collapsed).toBe(true)
+
+    const aExpanded = buildPresentationSheet(sheet, new Set([sheet.root.id, a.id]))
+    expect(findTitle(aExpanded.root, 'A').collapsed).toBe(false)
+    expect(findTitle(aExpanded.root, 'A1').collapsed).toBe(false)
+    expect(findTitle(aExpanded.root, 'B').collapsed).toBe(true)
+
     expect(sheet.root.collapsed).toBe(false)
-
-    const levelOne = buildPresentationSheet(sheet, 1)
-    expect(levelOne.root.collapsed).toBe(false)
-    expect(find(levelOne.root, 'A').collapsed).toBe(true)
-    expect(find(levelOne.root, 'B').collapsed).toBe(true)
-    expect(find(levelOne.root, 'A1').collapsed).toBe(false)
-
-    const full = buildPresentationSheet(sheet, 2)
-    expect(find(full.root, 'A').collapsed).toBe(false)
-    expect(find(full.root, 'A1').collapsed).toBe(false)
+    expect(a.collapsed).toBe(false)
   })
 
-  it('does not mutate the source tree', () => {
+  it('builds the full branch walk script', () => {
     const sheet = makeSheet()
-    const before = JSON.stringify(sheet)
-    buildPresentationSheet(sheet, 0)
-    buildPresentationSheet(sheet, 1)
-    expect(JSON.stringify(sheet)).toBe(before)
+    const steps = buildBranchWalkSteps(sheet)
+
+    expect(steps.map((step) => step.activeNodeId)).toEqual([
+      sheet.root.id,
+      findTitle(sheet.root, 'A').id,
+      findTitle(sheet.root, 'A1').id,
+      findTitle(sheet.root, 'A2').id,
+      findTitle(sheet.root, 'B').id,
+      findTitle(sheet.root, 'B1').id,
+    ])
+    expect(steps.map((step) => step.revealedIds.length)).toEqual([0, 2, 2, 0, 0, 1])
+    expect(steps.map((step) => step.depth)).toEqual([0, 1, 2, 2, 1, 2])
   })
 })

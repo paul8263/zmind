@@ -2,11 +2,16 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { defineStore } from 'pinia'
 import { nextTick } from 'vue'
 
-import { findNode } from '@/domain/model/tree'
+import { findAncestorIds, findNode, findParent } from '@/domain/model/tree'
 import type { MindMapSheet, TopicNode } from '@/domain/model/types'
 import {
+  buildBranchWalkSteps,
   buildPresentationSheet,
-  buildPresentationSteps,
+  nextBranchStep,
+  prevBranchStep,
+  siblingIds as resolveSiblingIds,
+  walkOrder,
+  type PresentationFocusMode,
   type PresentationStep,
 } from '@/domain/presentation/script'
 import { isDesktop } from '@/lib/fileBridge'
@@ -15,8 +20,6 @@ import { useDocumentStore } from './document'
 import { useSearchStore } from './search'
 import { useUiStore } from './ui'
 import { useViewportStore } from './viewport'
-
-export type PresentationFocusMode = 'step' | 'node'
 
 interface ViewportState {
   x: number
@@ -36,9 +39,9 @@ function canUseDomFullscreen(): boolean {
 export const usePresentationStore = defineStore('presentation', {
   state: () => ({
     active: false,
-    steps: [] as PresentationStep[],
-    stepIndex: 0,
+    expandedIds: [] as string[],
     activeNodeId: null as string | null,
+    revealedIds: [] as string[],
     focusToken: 0,
     focusMode: 'step' as PresentationFocusMode,
     focusAnimating: false,
@@ -49,36 +52,58 @@ export const usePresentationStore = defineStore('presentation', {
     fullscreenError: false,
   }),
   getters: {
-    currentStep(state): PresentationStep | null {
-      return state.steps[state.stepIndex] ?? null
+    walk(state): TopicNode[] {
+      if (!state.active) return []
+      return walkOrder(useDocumentStore().doc.root)
     },
-    totalSteps(state): number {
-      return state.steps.length
+    stepIndex(state): number {
+      const index = this.walk.findIndex((node) => node.id === state.activeNodeId)
+      return index >= 0 ? index : 0
     },
-    canNext(state): boolean {
-      return state.stepIndex < state.steps.length - 1
-    },
-    canPrev(state): boolean {
-      return state.stepIndex > 0
+    totalSteps(): number {
+      return this.walk.length
     },
     activeNode(state): TopicNode | null {
       if (!state.activeNodeId) return null
       return findNode(useDocumentStore().doc.root, state.activeNodeId)
     },
+    activeDepth(state): number {
+      if (!state.activeNodeId) return 0
+      return findAncestorIds(useDocumentStore().doc.root, state.activeNodeId).length
+    },
+    siblingIds(state): string[] {
+      if (!state.activeNodeId) return []
+      return resolveSiblingIds(useDocumentStore().doc.root, state.activeNodeId)
+    },
+    focusCount(): number {
+      return this.siblingIds.length
+    },
     activeNodeIndex(state): number {
-      const step = state.steps[state.stepIndex]
-      if (!step) return 0
-      const index = step.focusIds.indexOf(state.activeNodeId ?? '')
+      const index = this.siblingIds.indexOf(state.activeNodeId ?? '')
       return index >= 0 ? index : 0
+    },
+    canNext(): boolean {
+      const node = this.activeNode
+      if (!node) return false
+      if (node.children.length > 0) return true
+      return this.stepIndex < this.totalSteps - 1
+    },
+    canPrev(state): boolean {
+      const node = this.activeNode
+      if (!node) return false
+      if (state.expandedIds.includes(node.id) && node.children.length > 0) return true
+      return findParent(useDocumentStore().doc.root, node.id) !== null
     },
     layoutSheet(): MindMapSheet {
       const docStore = useDocumentStore()
-      const step = this.steps[this.stepIndex]
-      if (!this.active || !step) return docStore.doc
-      return buildPresentationSheet(docStore.doc, step.revealDepth)
+      if (!this.active) return docStore.doc
+      return buildPresentationSheet(docStore.doc, new Set(this.expandedIds))
     },
     exportSheet(): MindMapSheet {
       return this.layoutSheet
+    },
+    exportSteps(): PresentationStep[] {
+      return buildBranchWalkSteps(useDocumentStore().doc)
     },
   },
   actions: {
@@ -91,14 +116,13 @@ export const usePresentationStore = defineStore('presentation', {
       const searchStore = useSearchStore()
 
       const sheet = docStore.doc
-      const steps = buildPresentationSteps(sheet)
-      if (steps.length === 0) return
+      const root = sheet.root
 
       viewportStore.cancelAnimation()
 
-      this.steps = steps
-      this.stepIndex = 0
-      this.activeNodeId = steps[0].activeNodeId
+      this.expandedIds = []
+      this.activeNodeId = root.id
+      this.revealedIds = []
       this.focusToken = 0
       this.focusMode = 'step'
       this.focusAnimating = false
@@ -129,11 +153,11 @@ export const usePresentationStore = defineStore('presentation', {
       const previous = this.previousViewport
 
       this.active = false
+      this.expandedIds = []
+      this.activeNodeId = null
+      this.revealedIds = []
       this.laserActive = false
       this.focusAnimating = false
-      this.steps = []
-      this.stepIndex = 0
-      this.activeNodeId = null
       this.sourceSheetId = null
       this.previousViewport = null
 
@@ -149,19 +173,39 @@ export const usePresentationStore = defineStore('presentation', {
       document.querySelector<HTMLElement>('[data-mindmap-canvas]')?.focus({ preventScroll: true })
     },
     next() {
-      this.goToStep(this.stepIndex + 1)
+      if (!this.active) return
+
+      const doc = useDocumentStore().doc
+      const result = nextBranchStep(
+        doc,
+        {
+          activeNodeId: this.activeNodeId ?? doc.root.id,
+          expandedIds: new Set(this.expandedIds),
+        },
+        this.walk,
+      )
+      if (!result) return
+
+      this.expandedIds = [...result.expandedIds]
+      this.activeNodeId = result.activeNodeId
+      this.revealedIds = result.revealedIds
+      this.focusMode = result.focusMode
+      this.focusToken += 1
     },
     prev() {
-      this.goToStep(this.stepIndex - 1)
-    },
-    goToStep(index: number) {
-      if (!this.active || !Number.isFinite(index)) return
-      const next = Math.min(Math.max(0, Math.floor(index)), this.steps.length - 1)
-      if (next === this.stepIndex) return
+      if (!this.active) return
 
-      this.stepIndex = next
-      this.activeNodeId = this.steps[next]?.activeNodeId ?? null
-      this.focusMode = 'step'
+      const doc = useDocumentStore().doc
+      const result = prevBranchStep(doc, {
+        activeNodeId: this.activeNodeId ?? doc.root.id,
+        expandedIds: new Set(this.expandedIds),
+      })
+      if (!result) return
+
+      this.expandedIds = [...result.expandedIds]
+      this.activeNodeId = result.activeNodeId
+      this.revealedIds = result.revealedIds
+      this.focusMode = result.focusMode
       this.focusToken += 1
     },
     nextNode() {
@@ -171,14 +215,25 @@ export const usePresentationStore = defineStore('presentation', {
       this.moveNode(-1)
     },
     moveNode(offset: number) {
-      const step = this.currentStep
-      if (!step || step.focusIds.length < 2) return
+      const ids = this.siblingIds
+      if (ids.length < 2) return
 
-      const current = step.focusIds.indexOf(this.activeNodeId ?? '')
+      const current = ids.indexOf(this.activeNodeId ?? '')
       const index = current >= 0 ? current : 0
-      const next = (index + offset + step.focusIds.length) % step.focusIds.length
-      this.activeNodeId = step.focusIds[next]
+      const next = (index + offset + ids.length) % ids.length
+      this.activeNodeId = ids[next]
+      this.revealedIds = []
       this.focusMode = 'node'
+      this.focusToken += 1
+    },
+    restart() {
+      if (!this.active) return
+
+      const root = useDocumentStore().doc.root
+      this.expandedIds = []
+      this.activeNodeId = root.id
+      this.revealedIds = []
+      this.focusMode = 'step'
       this.focusToken += 1
     },
     toggleLaser() {

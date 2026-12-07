@@ -8,6 +8,18 @@ import { useDocumentStore } from './document'
 import { usePresentationStore } from './presentation'
 import { useViewportStore } from './viewport'
 
+function makeSheet(): MindMapSheet {
+  const sheet = createBlankSheet('Demo', 'Root')
+  const a = createTopic('A')
+  const a1 = createTopic('A1')
+  const b = createTopic('B')
+  const b1 = createTopic('B1')
+  a.children.push(a1)
+  b.children.push(b1)
+  sheet.root.children.push(a, b)
+  return sheet
+}
+
 function findTitle(root: TopicNode, title: string): TopicNode | null {
   if (root.title === title) return root
   for (const child of root.children) {
@@ -15,16 +27,6 @@ function findTitle(root: TopicNode, title: string): TopicNode | null {
     if (found) return found
   }
   return null
-}
-
-function makeSheet(): MindMapSheet {
-  const sheet = createBlankSheet('Demo', 'Root')
-  const a = createTopic('A')
-  const b = createTopic('B')
-  a.children.push(createTopic('A1'))
-  b.children.push(createTopic('B1'))
-  sheet.root.children.push(a, b)
-  return sheet
 }
 
 function loadSheet(sheet: MindMapSheet) {
@@ -36,60 +38,108 @@ describe('presentation store', () => {
     setActivePinia(createPinia())
   })
 
-  it('starts at the root and reveals one level at a time', async () => {
+  it('starts on the root and expands only the active branch', async () => {
     const docStore = useDocumentStore()
     loadSheet(makeSheet())
     const store = usePresentationStore()
 
     await store.start()
     expect(store.active).toBe(true)
-    expect(store.totalSteps).toBe(3)
+    expect(store.totalSteps).toBe(5)
     expect(store.stepIndex).toBe(0)
     expect(store.layoutSheet.root.collapsed).toBe(true)
-    expect(docStore.doc.root.collapsed).toBe(false)
 
     store.next()
-    expect(store.stepIndex).toBe(1)
+    expect(store.activeNodeId).toBe(findTitle(docStore.doc.root, 'A')?.id)
+    expect(store.expandedIds).toEqual([docStore.doc.root.id])
     expect(store.layoutSheet.root.collapsed).toBe(false)
     expect(findTitle(store.layoutSheet.root, 'A')?.collapsed).toBe(true)
-    expect(store.activeNodeId).toBe(findTitle(docStore.doc.root, 'A')?.id)
+    expect(findTitle(store.layoutSheet.root, 'B')?.collapsed).toBe(true)
 
     store.next()
-    expect(store.stepIndex).toBe(2)
+    expect(store.activeNodeId).toBe(findTitle(docStore.doc.root, 'A1')?.id)
+    expect(store.expandedIds).toEqual([docStore.doc.root.id, findTitle(docStore.doc.root, 'A')?.id])
     expect(findTitle(store.layoutSheet.root, 'A')?.collapsed).toBe(false)
+    expect(findTitle(store.layoutSheet.root, 'B')?.collapsed).toBe(true)
+    expect(docStore.doc.root.collapsed).toBe(false)
   })
 
-  it('clamps step navigation and cycles the focus within a level', async () => {
+  it('walks forward through siblings and branches', async () => {
     const docStore = useDocumentStore()
     loadSheet(makeSheet())
     const store = usePresentationStore()
 
     await store.start()
-    store.prev()
-    expect(store.stepIndex).toBe(0)
-
-    store.goToStep(99)
-    expect(store.stepIndex).toBe(2)
     store.next()
-    expect(store.stepIndex).toBe(2)
+    store.next()
+    expect(store.activeNodeId).toBe(findTitle(docStore.doc.root, 'A1')?.id)
 
-    store.goToStep(1)
-    const a = findTitle(docStore.doc.root, 'A')
-    const b = findTitle(docStore.doc.root, 'B')
+    store.next()
+    expect(store.activeNodeId).toBe(findTitle(docStore.doc.root, 'B')?.id)
+    expect(store.layoutSheet.root.children.length).toBe(2)
+
+    store.next()
+    expect(store.activeNodeId).toBe(findTitle(docStore.doc.root, 'B1')?.id)
+    expect(store.expandedIds).toContain(findTitle(docStore.doc.root, 'B')?.id)
+  })
+
+  it('steps back by collapsing the active node and then focusing its parent', async () => {
+    const docStore = useDocumentStore()
+    loadSheet(makeSheet())
+    const store = usePresentationStore()
+
+    await store.start()
+    store.next()
+    store.next()
+    expect(store.activeNodeId).toBe(findTitle(docStore.doc.root, 'A1')?.id)
+
+    store.prev()
+    expect(store.activeNodeId).toBe(findTitle(docStore.doc.root, 'A')?.id)
+    expect(store.layoutSheet.root.children.length).toBe(2)
+
+    store.prev()
+    expect(store.activeNodeId).toBe(findTitle(docStore.doc.root, 'A')?.id)
+    expect(store.expandedIds).toEqual([docStore.doc.root.id])
+    expect(findTitle(store.layoutSheet.root, 'A')?.collapsed).toBe(true)
+
+    store.prev()
+    expect(store.activeNodeId).toBe(docStore.doc.root.id)
+
+    store.prev()
+    expect(store.expandedIds).toEqual([])
+    expect(store.layoutSheet.root.collapsed).toBe(true)
+
+    store.prev()
+    expect(store.expandedIds).toEqual([])
+    expect(store.activeNodeId).toBe(docStore.doc.root.id)
+  })
+
+  it('cycles sibling focus without changing expansion', async () => {
+    const docStore = useDocumentStore()
+    loadSheet(makeSheet())
+    const store = usePresentationStore()
+
+    await store.start()
+    store.next()
+    expect(store.activeNodeId).toBe(findTitle(docStore.doc.root, 'A')?.id)
+    expect(store.focusCount).toBe(2)
 
     store.nextNode()
-    expect(store.activeNodeId).toBe(b?.id)
-    store.nextNode()
-    expect(store.activeNodeId).toBe(a?.id)
-    store.prevNode()
-    expect(store.activeNodeId).toBe(b?.id)
+    expect(store.activeNodeId).toBe(findTitle(docStore.doc.root, 'B')?.id)
     expect(store.focusMode).toBe('node')
+    expect(store.expandedIds).toEqual([docStore.doc.root.id])
+
+    store.prevNode()
+    expect(store.activeNodeId).toBe(findTitle(docStore.doc.root, 'A')?.id)
+
+    store.restart()
+    expect(store.activeNodeId).toBe(docStore.doc.root.id)
+    expect(store.expandedIds).toEqual([])
   })
 
   it('restores the viewport and leaves the document untouched', async () => {
     const docStore = useDocumentStore()
-    const sheet = makeSheet()
-    loadSheet(sheet)
+    loadSheet(makeSheet())
     const store = usePresentationStore()
     const viewportStore = useViewportStore()
     const before = JSON.stringify(docStore.doc)
@@ -108,6 +158,19 @@ describe('presentation store', () => {
     expect(JSON.stringify(docStore.doc)).toBe(before)
   })
 
+  it('exports the full branch walk script regardless of progress', async () => {
+    loadSheet(makeSheet())
+    const store = usePresentationStore()
+
+    expect(store.exportSteps).toHaveLength(5)
+
+    await store.start()
+    expect(store.exportSteps).toHaveLength(5)
+    store.next()
+    expect(store.exportSteps).toHaveLength(5)
+    expect(store.exportSteps[1].revealedIds).toHaveLength(2)
+  })
+
   it('toggles the laser pointer and clears it on stop', async () => {
     loadSheet(makeSheet())
     const store = usePresentationStore()
@@ -121,20 +184,5 @@ describe('presentation store', () => {
     store.toggleLaser()
     await store.stop()
     expect(store.laserActive).toBe(false)
-  })
-
-  it('reports the active focus index and current step', async () => {
-    loadSheet(makeSheet())
-    const store = usePresentationStore()
-
-    await store.start()
-    expect(store.currentStep?.revealDepth).toBe(0)
-    expect(store.activeNodeIndex).toBe(0)
-
-    store.goToStep(1)
-    expect(store.currentStep?.focusIds).toHaveLength(2)
-    expect(store.activeNodeIndex).toBe(0)
-    store.nextNode()
-    expect(store.activeNodeIndex).toBe(1)
   })
 })

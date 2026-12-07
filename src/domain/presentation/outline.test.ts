@@ -4,7 +4,7 @@ import { createBlankSheet, createTopic } from '@/domain/model/document'
 import type { MindMapSheet } from '@/domain/model/types'
 
 import { presentationOutlineToMarkdown } from './outline'
-import { buildPresentationSteps } from './script'
+import { buildBranchWalkSteps } from './script'
 
 const labels = {
   title: (title: string) => `演示大纲：${title}`,
@@ -19,33 +19,41 @@ function makeSheet(): MindMapSheet {
   const sheet = createBlankSheet('Demo', 'Root')
   const a = createTopic('A')
   const a1 = createTopic('A1')
+  const a2 = createTopic('A2')
   const b = createTopic('B')
+  const b1 = createTopic('B1')
+
   a1.notes = 'Line one\nLine two'
   a1.markers = [{ type: 'priority', value: '1' }]
-  a.children.push(a1)
+  a2.notes = 'A2 note'
+  a.children.push(a1, a2)
+  b.children.push(b1)
   sheet.root.children.push(a, b)
   return sheet
 }
 
 describe('presentation outline', () => {
-  it('renders one section per step with focus, revealed topics and notes', () => {
+  it('renders the branch walk with focus, revealed topics and notes', () => {
     const sheet = makeSheet()
-    const markdown = presentationOutlineToMarkdown(sheet, buildPresentationSteps(sheet), {
+    const markdown = presentationOutlineToMarkdown(sheet, buildBranchWalkSteps(sheet), {
       fallbackTitle: 'Untitled',
       markerText: (marker) => `P${marker.value}`,
       labels,
     })
 
     expect(markdown).toContain('# 演示大纲：Root')
-    expect(markdown).toContain('> 共 3 步 · 由 Zmind 生成')
+    expect(markdown).toContain('> 共 6 步 · 由 Zmind 生成')
     expect(markdown).toContain('## 第 1 步 · 第 0 层')
     expect(markdown).toContain('- 焦点：Root')
     expect(markdown).toContain('## 第 2 步 · 第 1 层')
-    expect(markdown).toContain('## 第 3 步 · 第 2 层')
+    expect(markdown).toContain('- 焦点：A')
     expect(markdown).toContain('  - A1 [P1]')
     expect(markdown).toContain('    备注：')
     expect(markdown).toContain('    > Line one')
     expect(markdown).toContain('    > Line two')
+    expect(markdown).toContain('## 第 4 步 · 第 2 层')
+    expect(markdown).toContain('- 焦点：A2')
+    expect(markdown).toContain('  > A2 note')
   })
 
   it('uses the fallback title and escapes newlines', () => {
@@ -53,7 +61,7 @@ describe('presentation outline', () => {
     const child = createTopic('Line\nBreak')
     sheet.root.children.push(child)
 
-    const markdown = presentationOutlineToMarkdown(sheet, buildPresentationSteps(sheet), {
+    const markdown = presentationOutlineToMarkdown(sheet, buildBranchWalkSteps(sheet), {
       fallbackTitle: 'Untitled',
       labels,
     })
@@ -64,7 +72,7 @@ describe('presentation outline', () => {
 
   it('handles a root-only sheet', () => {
     const sheet = createBlankSheet('Demo', 'Root')
-    const markdown = presentationOutlineToMarkdown(sheet, buildPresentationSteps(sheet), {
+    const markdown = presentationOutlineToMarkdown(sheet, buildBranchWalkSteps(sheet), {
       fallbackTitle: 'Untitled',
       labels,
     })

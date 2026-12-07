@@ -8,7 +8,7 @@ import { parseOpml } from '@/domain/import/opml'
 import { markerLabel } from '@/domain/markers/labels'
 import type { MindMapSheet } from '@/domain/model/types'
 import { presentationOutlineToMarkdown } from '@/domain/presentation/outline'
-import { buildPresentationSteps, type PresentationStep } from '@/domain/presentation/script'
+import type { PresentationStep } from '@/domain/presentation/script'
 import { translate } from '@/i18n'
 import type { MessageKey } from '@/i18n/messages'
 import {
@@ -233,11 +233,7 @@ export const useExportStore = defineStore('export', {
         const locale = useUiStore().locale
         const sheet = useDocumentStore().doc
         const presentationStore = usePresentationStore()
-        const outlineSteps =
-          steps ??
-          (presentationStore.active
-            ? presentationStore.steps
-            : buildPresentationSteps(sheet))
+        const outlineSteps = steps ?? presentationStore.exportSteps
         const markdown = presentationOutlineToMarkdown(sheet, outlineSteps, {
           fallbackTitle: translate(locale, 'topic.untitled'),
           markerText: (marker) =>

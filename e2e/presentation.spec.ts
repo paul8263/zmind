@@ -14,7 +14,7 @@ async function revealHud(page: Page) {
   await page.mouse.move(8, 8)
 }
 
-test('presents level by level with focus following, laser and exit', async ({ page }) => {
+test('presents branch by branch with focus following, laser and exit', async ({ page }) => {
   const canvas = page.locator('[data-mindmap-canvas]')
   await expect(canvas).toHaveAttribute('data-total-nodes', '13')
 
@@ -23,14 +23,15 @@ test('presents level by level with focus following, laser and exit', async ({ pa
   await expect(page.locator('header')).toHaveCount(0)
   await expect(canvas).toHaveAttribute('data-total-nodes', '1')
   await expect(page.locator('[data-presentation-step="0"]')).toBeVisible()
+  await expect(page.locator('[data-presentation-total="13"]')).toBeVisible()
 
   await revealHud(page)
   await page.locator('[data-presentation-next]').click()
   await expect(canvas).toHaveAttribute('data-total-nodes', '4')
 
   const before = await page.locator('[data-canvas-transform]').getAttribute('style')
-  await page.keyboard.press('ArrowRight')
-  await expect(canvas).toHaveAttribute('data-total-nodes', '13')
+  await page.locator('[data-presentation-next]').click()
+  await expect(canvas).toHaveAttribute('data-total-nodes', '7')
   await page.waitForTimeout(450)
   const after = await page.locator('[data-canvas-transform]').getAttribute('style')
   expect(after).not.toBe(before)
@@ -40,6 +41,18 @@ test('presents level by level with focus following, laser and exit', async ({ pa
   await expect
     .poll(() => canvas.getAttribute('data-presentation-active-node'))
     .not.toBe(activeBefore)
+
+  await page.keyboard.press('ArrowRight')
+  await expect(canvas).toHaveAttribute('data-total-nodes', '7')
+
+  await page.keyboard.press('ArrowLeft')
+  await expect(canvas).toHaveAttribute('data-total-nodes', '7')
+
+  await page.keyboard.press('ArrowLeft')
+  await expect(canvas).toHaveAttribute('data-total-nodes', '4')
+
+  await page.keyboard.press('ArrowRight')
+  await expect(canvas).toHaveAttribute('data-total-nodes', '7')
 
   await page.keyboard.press('l')
   await expect(page.locator('[data-laser-pointer]')).toBeVisible()

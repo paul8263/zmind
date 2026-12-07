@@ -16,23 +16,19 @@ const hintVisible = ref(true)
 let hideTimer: ReturnType<typeof setTimeout> | null = null
 let hintTimer: ReturnType<typeof setTimeout> | null = null
 
-const step = computed(() => presentationStore.currentStep)
 const stepTitle = computed(
   () => presentationStore.activeNode?.title || t('topic.untitled'),
 )
-const levelLabel = computed(() => {
-  const current = step.value
-  if (!current) return ''
-  return current.revealDepth === 0
+const levelLabel = computed(() =>
+  presentationStore.activeDepth === 0
     ? t('presentation.root')
-    : t('presentation.level', { depth: current.revealDepth })
-})
+    : t('presentation.level', { depth: presentationStore.activeDepth }),
+)
 const focusLabel = computed(() => {
-  const current = step.value
-  if (!current || current.focusIds.length < 2) return ''
+  if (presentationStore.focusCount < 2) return ''
   return t('presentation.focus', {
     current: presentationStore.activeNodeIndex + 1,
-    total: current.focusIds.length,
+    total: presentationStore.focusCount,
   })
 })
 const progress = computed(() => {
@@ -123,15 +119,7 @@ function onKeyDown(event: KeyboardEvent) {
   if (key === 'Home') {
     event.preventDefault()
     event.stopPropagation()
-    presentationStore.goToStep(0)
-    revealControls()
-    return
-  }
-
-  if (key === 'End') {
-    event.preventDefault()
-    event.stopPropagation()
-    presentationStore.goToStep(presentationStore.totalSteps - 1)
+    presentationStore.restart()
     revealControls()
     return
   }
@@ -266,7 +254,7 @@ onBeforeUnmount(() => {
           :aria-label="t('presentation.exportOutline')"
           :title="t('presentation.exportOutline')"
           data-presentation-export
-          @click="exportStore.exportPresentationOutline(presentationStore.steps)"
+          @click="exportStore.exportPresentationOutline(presentationStore.exportSteps)"
         >
           <Download />
         </Button>

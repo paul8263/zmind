@@ -1,5 +1,5 @@
 import { findNode } from '@/domain/model/tree'
-import type { Marker, MindMapSheet } from '@/domain/model/types'
+import type { Marker, MindMapSheet, TopicNode } from '@/domain/model/types'
 
 import type { PresentationStep } from './script'
 
@@ -30,6 +30,26 @@ function markerSuffix(
   return ` ${node.markers.map((marker) => `[${markerText(marker)}]`).join(' ')}`
 }
 
+function pushNotes(lines: string[], notes: string | undefined, indent: string) {
+  if (!notes?.trim()) return
+  for (const line of notes.trim().split(/\r?\n/)) {
+    lines.push(`${indent}> ${line}`)
+  }
+}
+
+function pushTopic(
+  lines: string[],
+  node: TopicNode,
+  fallback: string,
+  options: PresentationOutlineOptions,
+) {
+  lines.push(`  - ${escapeTitle(node.title, fallback)}${markerSuffix(node, options.markerText)}`)
+  if (node.notes?.trim()) {
+    lines.push(`    ${options.labels.notes}`)
+    pushNotes(lines, node.notes, '    ')
+  }
+}
+
 export function presentationOutlineToMarkdown(
   sheet: MindMapSheet,
   steps: PresentationStep[],
@@ -41,21 +61,23 @@ export function presentationOutlineToMarkdown(
 
   for (const step of steps) {
     const focusNode = findNode(sheet.root, step.activeNodeId)
-    lines.push(`## ${options.labels.step(step.index + 1, step.revealDepth)}`)
-    lines.push(`- ${options.labels.focus(escapeTitle(focusNode?.title ?? '', fallback))}`)
-    lines.push(`- ${options.labels.revealed}`)
+    lines.push(`## ${options.labels.step(step.index + 1, step.depth)}`)
+    lines.push(
+      `- ${options.labels.focus(
+        escapeTitle(focusNode?.title ?? '', fallback) + markerSuffix(focusNode ?? {}, options.markerText),
+      )}`,
+    )
 
-    for (const id of step.focusIds) {
-      const node = findNode(sheet.root, id)
-      if (!node) continue
-
-      lines.push(`  - ${escapeTitle(node.title, fallback)}${markerSuffix(node, options.markerText)}`)
-      if (node.notes?.trim()) {
-        lines.push(`    ${options.labels.notes}`)
-        for (const line of node.notes.trim().split(/\r?\n/)) {
-          lines.push(`    > ${line}`)
-        }
+    if (step.revealedIds.length > 0) {
+      lines.push(`- ${options.labels.revealed}`)
+      for (const id of step.revealedIds) {
+        const node = findNode(sheet.root, id)
+        if (!node) continue
+        pushTopic(lines, node, fallback, options)
       }
+    } else if (focusNode?.notes?.trim()) {
+      lines.push(`- ${options.labels.notes}`)
+      pushNotes(lines, focusNode.notes, '  ')
     }
 
     lines.push('')
