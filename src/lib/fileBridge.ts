@@ -52,8 +52,10 @@ export function readBinaryFile(path: string): Promise<ArrayBuffer> {
   return invoke<ArrayBuffer>('read_binary_file', { path })
 }
 
-export function writeExportFile(path: string, contents: number[]): Promise<void> {
-  return invoke<void>('write_export', { path, contents })
+export function writeExportFile(path: string, contents: Uint8Array): Promise<void> {
+  return invoke<void>('write_export', contents, {
+    headers: { 'x-zmind-path': encodeURIComponent(path) },
+  })
 }
 
 export function exportSvgPdf(path: string, svg: string): Promise<void> {

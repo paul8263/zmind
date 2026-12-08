@@ -104,6 +104,16 @@ function newHistory(): SheetHistory {
   return { undo: [], redo: [] }
 }
 
+/** Outermost selected nodes, ordered by their visible pre-order position. */
+function sortedTopLevelIds(root: TopicNode, nodeIds: readonly string[]): string[] {
+  const candidates = nodeIds.filter((id) => id !== root.id)
+  const topLevel = topLevelSelection(root, candidates)
+  if (topLevel.length === 0) return []
+
+  const order = new Map(visibleTopicIds(root).map((id, index) => [id, index]))
+  return topLevel.slice().sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0))
+}
+
 export const useDocumentStore = defineStore('document', {
   state: () => {
     const workbook = initialWorkbook()
@@ -163,6 +173,9 @@ export const useDocumentStore = defineStore('document', {
     selectionCount(): number {
       return this.selectedNodeIds.length
     },
+    selectedNodeIdSet(state): Set<string> {
+      return new Set(state.selectedNodeIds)
+    },
     hasMultiSelection(): boolean {
       return this.selectedNodeIds.length > 1
     },
@@ -194,12 +207,7 @@ export const useDocumentStore = defineStore('document', {
       if (patches.length === 0) return false
 
       const now = new Date().toISOString()
-      this.replaceSheet(
-        sheet.id,
-        produce(next, (draft) => {
-          draft.updatedAt = now
-        }),
-      )
+      this.replaceSheet(sheet.id, { ...next, updatedAt: now })
       this.workbook.updatedAt = now
 
       const history = this.historyFor(sheet.id)
@@ -498,6 +506,7 @@ export const useDocumentStore = defineStore('document', {
 
       const removedIds = new Set<string>()
       const collect = (node: TopicNode) => {
+        if (removedIds.has(node.id)) return
         removedIds.add(node.id)
         for (const child of node.children) collect(child)
       }
@@ -558,12 +567,9 @@ export const useDocumentStore = defineStore('document', {
       return this.duplicateNodes([targetId])
     },
     duplicateNodes(nodeIds?: string[]): boolean {
-      const ids = (nodeIds ?? this.selectedNodeIds).filter((id) => id !== this.doc.root.id)
-      const topLevel = topLevelSelection(this.doc.root, ids)
-      if (topLevel.length === 0) return false
+      const sorted = sortedTopLevelIds(this.doc.root, nodeIds ?? this.selectedNodeIds)
+      if (sorted.length === 0) return false
 
-      const order = visibleTopicIds(this.doc.root)
-      const sorted = topLevel.slice().sort((a, b) => order.indexOf(a) - order.indexOf(b))
       const clones: TopicNode[] = []
 
       this.mutate((draft) => {
@@ -611,16 +617,13 @@ export const useDocumentStore = defineStore('document', {
       return true
     },
     duplicateManyInto(nodeIds: string[], parentId: string, index: number): boolean {
-      const ids = nodeIds.filter((id) => id !== this.doc.root.id)
-      const topLevel = topLevelSelection(this.doc.root, ids)
-      if (topLevel.length === 0) return false
+      const sorted = sortedTopLevelIds(this.doc.root, nodeIds)
+      if (sorted.length === 0) return false
 
-      if (topLevel.some((id) => id === parentId || isDescendant(this.doc.root, id, parentId))) {
+      if (sorted.some((id) => id === parentId || isDescendant(this.doc.root, id, parentId))) {
         return false
       }
 
-      const order = visibleTopicIds(this.doc.root)
-      const sorted = topLevel.slice().sort((a, b) => order.indexOf(a) - order.indexOf(b))
       const clones = sorted
         .map((id) => findNode(this.doc.root, id))
         .filter((node): node is TopicNode => Boolean(node))
@@ -644,12 +647,9 @@ export const useDocumentStore = defineStore('document', {
       return true
     },
     duplicateManyToTarget(nodeIds: string[], targetId: string, mode: PlacementMode): boolean {
-      const ids = nodeIds.filter((id) => id !== this.doc.root.id)
-      const topLevel = topLevelSelection(this.doc.root, ids)
-      if (topLevel.length === 0) return false
+      const sorted = sortedTopLevelIds(this.doc.root, nodeIds)
+      if (sorted.length === 0) return false
 
-      const order = visibleTopicIds(this.doc.root)
-      const sorted = topLevel.slice().sort((a, b) => order.indexOf(a) - order.indexOf(b))
       const clones = sorted
         .map((id) => findNode(this.doc.root, id))
         .filter((node): node is TopicNode => Boolean(node))

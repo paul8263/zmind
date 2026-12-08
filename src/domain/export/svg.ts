@@ -1,11 +1,12 @@
 import { layoutDocument } from '@/domain/layout/logical'
-import type { Rect } from '@/domain/layout/logical'
+import type { LayoutResult, Rect } from '@/domain/layout/logical'
 import { borderMetrics } from '@/domain/layout/border'
 import {
   IMAGE_GAP,
   INDICATOR_GAP,
   INDICATOR_SIZE,
   indicatorWidth,
+  measureNode,
   measureNodeSize,
 } from '@/domain/layout/measure'
 import { FONT_FAMILY, resolveNodeStyle } from '@/domain/layout/style'
@@ -19,6 +20,7 @@ export interface SvgExportOptions {
   untitledTitle?: string
   resolveImage?: (src: string) => string
   background?: 'theme' | 'transparent'
+  layout?: LayoutResult
   scope?: {
     nodeIds: ReadonlySet<string>
     bounds: Rect
@@ -68,7 +70,7 @@ export function renderDocumentSvg(
 ): RenderedSvg {
   const padding = options.padding ?? 48
   const untitledTitle = options.untitledTitle ?? 'Untitled'
-  const layout = layoutDocument(doc, theme)
+  const layout = options.layout ?? layoutDocument(doc, theme)
   const scopeIds = options.scope?.nodeIds ?? null
   const bounds = options.scope?.bounds ?? layout.bounds
   const layoutNodes = scopeIds ? layout.nodes.filter((node) => scopeIds.has(node.id)) : layout.nodes
@@ -126,15 +128,18 @@ export function renderDocumentSvg(
       const style = resolveNodeStyle(node.depth, node.branchColor, node.node.style, theme)
       const borders = borderMetrics(style.shape, style.borderWidth)
       const title = node.node.title || untitledTitle
-      const lines = measureNodeSize(
-        title,
-        node.depth,
-        node.node.style,
-        node.node.markers,
-        node.indicators,
-        node.node.image,
-        node.numberLabel,
-      ).lines
+      const lines =
+        title === node.node.title
+          ? measureNode(node.node, node.depth, node.numberLabel).lines
+          : measureNodeSize(
+              title,
+              node.depth,
+              node.node.style,
+              node.node.markers,
+              node.indicators,
+              node.node.image,
+              node.numberLabel,
+            ).lines
       const lineHeight = Math.round(style.fontSize * style.lineHeight)
       const contentX = node.x + borders.full + style.paddingX
       const contentWidth = node.width - style.paddingX * 2 - borders.horizontal

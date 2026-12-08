@@ -59,6 +59,26 @@ describe('layout culling', () => {
     expect(culled.connections).toHaveLength(0)
   })
 
+  it('culls relationship, boundary and summary layers outside the viewport', () => {
+    const doc = createBlankSheet()
+    const first = createTopic('first')
+    const second = createTopic('second')
+    doc.root.children.push(first, second)
+    doc.relationships.push({ id: 'relationship', fromId: first.id, toId: second.id })
+    doc.boundaries.push({ id: 'boundary', nodeIds: [first.id] })
+    doc.summaries.push({ id: 'summary', nodeIds: [first.id, second.id], title: 'Summary' })
+
+    const layout = layoutDocument(doc)
+    expect(layout.relationships).toHaveLength(1)
+    expect(layout.boundaries).toHaveLength(1)
+    expect(layout.summaries).toHaveLength(1)
+
+    const culled = cullLayout(layout, { x: 100000, y: 100000, width: 100, height: 100 })
+    expect(culled.relationships).toHaveLength(0)
+    expect(culled.boundaries).toHaveLength(0)
+    expect(culled.summaries).toHaveLength(0)
+  })
+
   it('expands the viewport by the culling margin', () => {
     const layout = makeLayout()
     const root = layout.byId.get(layout.nodes[0].id)

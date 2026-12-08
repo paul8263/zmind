@@ -3,13 +3,13 @@ import { watch } from 'vue'
 
 import { createBlankWorkbook } from '@/domain/model/document'
 import {
-  createRecoveryPackage,
-  createWorkbookPackage,
-  parseRecoveryPackage,
-  parseWorkbookPackage,
+  createRecoveryPackageAsync,
+  createWorkbookPackageAsync,
+  parseRecoveryPackageAsync,
+  parseWorkbookPackageAsync,
 } from '@/domain/model/package'
 import { safeParseWorkbook } from '@/domain/model/schema'
-import type { MindMapWorkbook } from '@/domain/model/types'
+import type { MindMapSheet, MindMapWorkbook, TopicNode } from '@/domain/model/types'
 import type { MindMapTheme } from '@/domain/theme'
 import { translate } from '@/i18n'
 import type { MessageKey } from '@/i18n/messages'
@@ -80,17 +80,68 @@ function safeFileTitle(title: string, fallback: string): string {
   return cleaned || fallback
 }
 
-function workbookFingerprint(workbook: MindMapWorkbook): string {
-  return JSON.stringify(workbook, (key, value) =>
-    key === 'updatedAt' || key === 'activeSheetId' ? undefined : value,
+const nodeFingerprintCache = new WeakMap<TopicNode, string>()
+const arrayFingerprintCache = new WeakMap<readonly unknown[], string>()
+
+function fingerprintReplacer(key: string, value: unknown): unknown {
+  return key === 'updatedAt' || key === 'activeSheetId' ? undefined : value
+}
+
+/**
+ * Fingerprints are cached per node. Documents are produced immutably, so an edit
+ * only invalidates the changed path and its ancestors; untouched subtrees reuse
+ * their cached string instead of being serialized again.
+ */
+function nodeFingerprint(node: TopicNode): string {
+  const cached = nodeFingerprintCache.get(node)
+  if (cached !== undefined) return cached
+
+  const { children, ...rest } = node
+  const fingerprint = JSON.stringify([rest, children.map(nodeFingerprint)], fingerprintReplacer)
+  nodeFingerprintCache.set(node, fingerprint)
+  return fingerprint
+}
+
+function arrayFingerprint(items: readonly unknown[]): string {
+  const cached = arrayFingerprintCache.get(items)
+  if (cached !== undefined) return cached
+
+  const fingerprint = JSON.stringify(items, fingerprintReplacer)
+  arrayFingerprintCache.set(items, fingerprint)
+  return fingerprint
+}
+
+function sheetFingerprint(sheet: MindMapSheet): string {
+  const { root, relationships, boundaries, summaries, updatedAt, ...rest } = sheet
+  void updatedAt
+
+  return JSON.stringify(
+    [
+      rest,
+      nodeFingerprint(root),
+      arrayFingerprint(relationships),
+      arrayFingerprint(boundaries),
+      arrayFingerprint(summaries),
+    ],
+    fingerprintReplacer,
   )
+}
+
+function workbookFingerprint(workbook: MindMapWorkbook): string {
+  const { sheets, activeSheetId, updatedAt, ...rest } = workbook
+  void activeSheetId
+  void updatedAt
+
+  return JSON.stringify([rest, sheets.map(sheetFingerprint)], fingerprintReplacer)
 }
 
 function documentFingerprint(workbook: MindMapWorkbook, themes: MindMapTheme[]): string {
   return `${workbookFingerprint(workbook)}\n${JSON.stringify(themes)}`
 }
 
-function parseRecovery(raw: ArrayBuffer | string | null): RecoverySnapshot | null {
+async function parseRecovery(
+  raw: ArrayBuffer | string | null,
+): Promise<RecoverySnapshot | null> {
   if (!raw) return null
 
   if (typeof raw === 'string') {
@@ -118,7 +169,7 @@ function parseRecovery(raw: ArrayBuffer | string | null): RecoverySnapshot | nul
     }
   }
 
-  const parsed = parseRecoveryPackage(raw)
+  const parsed = await parseRecoveryPackageAsync(raw).catch(() => null)
   if (!parsed) return null
 
   return {
@@ -265,7 +316,7 @@ export const useFileStore = defineStore('file', {
       const raw = await readRecovery().catch(() => null)
       if (!raw) return
 
-      const snapshot = parseRecovery(raw)
+      const snapshot = await parseRecovery(raw)
       if (!snapshot) {
         await clearRecovery().catch(() => undefined)
         return
@@ -366,7 +417,7 @@ export const useFileStore = defineStore('file', {
       this.busy = true
       try {
         const contents = await readDocumentFile(path)
-        const parsed = parseWorkbookPackage(contents)
+        const parsed = await parseWorkbookPackageAsync(contents)
         if (!parsed) {
           this.setError('file.errorInvalid')
           return false
@@ -426,7 +477,7 @@ export const useFileStore = defineStore('file', {
         const workbook = useDocumentStore().workbook
         const assets = useAssetStore().collect(workbook)
         const themes = useThemeStore().collectDocumentThemes(workbook)
-        const contents = createWorkbookPackage(workbook, assets, themes)
+        const contents = await createWorkbookPackageAsync(workbook, assets, themes)
         await writeDocumentFile(path, contents)
         useThemeStore().setDocumentThemes(themes)
         this.path = path
@@ -507,17 +558,17 @@ export const useFileStore = defineStore('file', {
       const workbook = useDocumentStore().workbook
       const assets = useAssetStore().collect(workbook)
       const themes = useThemeStore().collectDocumentThemes(workbook)
-      const payload = createRecoveryPackage(
-        workbook,
-        assets,
-        {
-          path: this.path,
-          savedAt: new Date().toISOString(),
-        },
-        themes,
-      )
 
       try {
+        const payload = await createRecoveryPackageAsync(
+          workbook,
+          assets,
+          {
+            path: this.path,
+            savedAt: new Date().toISOString(),
+          },
+          themes,
+        )
         await writeRecovery(payload)
       } catch {
         // Autosave failures should never interrupt editing; the next edit retries.

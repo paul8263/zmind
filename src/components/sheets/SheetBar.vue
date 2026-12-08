@@ -3,6 +3,11 @@ import { ArrowLeft, ArrowRight, Copy, Pencil, Plus, Trash2 } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, type Component } from 'vue'
 
 import { useI18n } from '@/i18n'
+import {
+  focusContextMenuItem,
+  focusFirstContextMenuItem,
+  positionContextMenu,
+} from '@/lib/contextMenu'
 import { useDocumentStore } from '@/stores/document'
 
 import CanvasStats from './CanvasStats.vue'
@@ -41,6 +46,8 @@ const pendingDeleteId = ref<string | null>(null)
 const drag = ref<DragState | null>(null)
 let editFinished = false
 let suppressClick = false
+let pendingPointerMove: PointerEvent | null = null
+let pointerMoveFrame: number | null = null
 
 const contextMenuStyle = computed(() => ({
   left: `${contextMenu.value?.x ?? 0}px`,
@@ -194,18 +201,12 @@ function openContextMenu(sheetId: string, event: MouseEvent) {
     const element = contextMenuRef.value
     if (!element || !contextMenu.value) return
 
-    const rect = element.getBoundingClientRect()
-    contextMenu.value.x = Math.max(
-      8,
-      Math.min(contextMenu.value.x, window.innerWidth - rect.width - 8),
-    )
-    contextMenu.value.y = Math.max(
-      8,
-      Math.min(contextMenu.value.y, window.innerHeight - rect.height - 8),
-    )
-    element
-      .querySelector<HTMLButtonElement>('[data-sheet-context-item]:not(:disabled)')
-      ?.focus({ preventScroll: true })
+    const position = positionContextMenu(element, contextMenu.value.x, contextMenu.value.y)
+    if (position) {
+      contextMenu.value.x = position.x
+      contextMenu.value.y = position.y
+    }
+    focusFirstContextMenuItem(element, '[data-sheet-context-item]:not(:disabled)')
   })
 }
 
@@ -221,17 +222,11 @@ function runContextItem(item: ContextMenuItem) {
 }
 
 function focusContextItem(direction: 1 | -1) {
-  const element = contextMenuRef.value
-  if (!element) return
-
-  const items = Array.from(
-    element.querySelectorAll<HTMLButtonElement>('[data-sheet-context-item]:not(:disabled)'),
+  focusContextMenuItem(
+    contextMenuRef.value,
+    '[data-sheet-context-item]:not(:disabled)',
+    direction,
   )
-  if (items.length === 0) return
-
-  const index = items.indexOf(document.activeElement as HTMLButtonElement)
-  const next = index < 0 ? 0 : (index + direction + items.length) % items.length
-  items[next]?.focus({ preventScroll: true })
 }
 
 function onContextMenuKeydown(event: KeyboardEvent) {
@@ -280,7 +275,7 @@ function onTabPointerDown(sheetId: string, event: PointerEvent) {
   window.addEventListener('pointerup', onPointerUp)
 }
 
-function onPointerMove(event: PointerEvent) {
+function handlePointerMove(event: PointerEvent) {
   const state = drag.value
   const container = scrollRef.value
   if (!state || !container) return
@@ -303,7 +298,33 @@ function onPointerMove(event: PointerEvent) {
   state.insertIndex = insertIndex
 }
 
+function onPointerMove(event: PointerEvent) {
+  if (!drag.value) return
+
+  pendingPointerMove = event
+  if (pointerMoveFrame !== null) return
+
+  pointerMoveFrame = requestAnimationFrame(() => {
+    pointerMoveFrame = null
+    const next = pendingPointerMove
+    pendingPointerMove = null
+    if (next) handlePointerMove(next)
+  })
+}
+
+function flushPointerMove() {
+  if (pointerMoveFrame !== null) {
+    cancelAnimationFrame(pointerMoveFrame)
+    pointerMoveFrame = null
+  }
+
+  const next = pendingPointerMove
+  pendingPointerMove = null
+  if (next) handlePointerMove(next)
+}
+
 function onPointerUp() {
+  flushPointerMove()
   const state = drag.value
   if (!state) return
 
@@ -323,6 +344,11 @@ function onPointerUp() {
 
 function stopDragging() {
   drag.value = null
+  if (pointerMoveFrame !== null) {
+    cancelAnimationFrame(pointerMoveFrame)
+    pointerMoveFrame = null
+  }
+  pendingPointerMove = null
   window.removeEventListener('pointermove', onPointerMove)
   window.removeEventListener('pointerup', onPointerUp)
 }

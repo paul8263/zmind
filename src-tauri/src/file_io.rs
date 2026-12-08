@@ -160,6 +160,7 @@ pub fn read_recovery_from(data_dir: &Path) -> Result<Option<String>, String> {
         .map_err(|error| format!("Cannot read recovery data: {error}"))
 }
 
+#[cfg(test)]
 pub fn write_recovery_to(data_dir: &Path, contents: &str) -> Result<(), String> {
     if contents.len() as u64 > MAX_DOCUMENT_BYTES {
         return Err("The recovery snapshot is larger than the 50 MB limit".to_string());

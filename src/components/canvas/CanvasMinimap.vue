@@ -25,6 +25,17 @@ let frame: number | null = null
 let dragging = false
 let projection = { scale: 1, offsetX: 0, offsetY: 0 }
 
+interface StaticSource {
+  layout: LayoutResult
+  selectedIds: readonly string[]
+  dimmedIds: ReadonlySet<string> | null | undefined
+  background: string
+}
+
+let staticCanvas: HTMLCanvasElement | null = null
+let staticSource: StaticSource | null = null
+let staticRatio = 0
+
 function scheduleDraw() {
   if (frame !== null) return
 
@@ -34,16 +45,28 @@ function scheduleDraw() {
   })
 }
 
-function draw() {
-  const element = canvasRef.value
-  if (!element) return
+function ensureStaticCanvas(ratio: number): HTMLCanvasElement | null {
+  const source = staticSource
+  if (
+    source &&
+    staticCanvas &&
+    source.layout === props.layout &&
+    source.selectedIds === props.selectedIds &&
+    source.dimmedIds === props.dimmedIds &&
+    source.background === props.background &&
+    staticRatio === ratio
+  ) {
+    return staticCanvas
+  }
 
-  const context = element.getContext('2d')
-  if (!context) return
+  if (!staticCanvas) staticCanvas = document.createElement('canvas')
 
-  const ratio = window.devicePixelRatio || 1
+  const element = staticCanvas
   element.width = MAP_WIDTH * ratio
   element.height = MAP_HEIGHT * ratio
+  const context = element.getContext('2d')
+  if (!context) return null
+
   context.setTransform(ratio, 0, 0, ratio, 0, 0)
   context.clearRect(0, 0, MAP_WIDTH, MAP_HEIGHT)
 
@@ -73,6 +96,42 @@ function draw() {
   }
 
   context.globalAlpha = 1
+  staticSource = {
+    layout: props.layout,
+    selectedIds: props.selectedIds,
+    dimmedIds: props.dimmedIds,
+    background: props.background,
+  }
+  staticRatio = ratio
+  return element
+}
+
+function draw() {
+  const element = canvasRef.value
+  if (!element) return
+
+  const context = element.getContext('2d')
+  if (!context) return
+
+  const ratio = window.devicePixelRatio || 1
+  const width = MAP_WIDTH * ratio
+  const height = MAP_HEIGHT * ratio
+  if (element.width !== width || element.height !== height) {
+    element.width = width
+    element.height = height
+  }
+  context.setTransform(ratio, 0, 0, ratio, 0, 0)
+  context.clearRect(0, 0, MAP_WIDTH, MAP_HEIGHT)
+
+  // The node layer only changes when the layout, selection or theme changes.
+  // Panning and zooming only redraw the viewport rectangle on top of it.
+  const staticLayer = ensureStaticCanvas(ratio)
+  if (!staticLayer) return
+  context.drawImage(staticLayer, 0, 0, MAP_WIDTH, MAP_HEIGHT)
+
+  const scale = projection.scale
+  const offsetX = projection.offsetX
+  const offsetY = projection.offsetY
   const viewportX = props.viewport.x * scale + offsetX
   const viewportY = props.viewport.y * scale + offsetY
   const viewportWidth = Math.max(1, props.viewport.width * scale)
@@ -88,6 +147,8 @@ function draw() {
 function navigate(event: PointerEvent) {
   const element = canvasRef.value
   if (!element) return
+
+  if (!ensureStaticCanvas(window.devicePixelRatio || 1)) return
 
   const rect = element.getBoundingClientRect()
   if (!rect.width || !rect.height) return

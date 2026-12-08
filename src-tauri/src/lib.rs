@@ -1,7 +1,7 @@
 mod file_io;
 
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
@@ -217,16 +217,21 @@ fn read_document(path: String) -> Result<Response, String> {
     Ok(Response::new(file_io::read_document_bytes(&path)?))
 }
 
-#[tauri::command]
-fn write_document(request: Request<'_>) -> Result<(), String> {
+fn request_path(request: &Request<'_>) -> Result<String, String> {
     let path = request
         .headers()
         .get("x-zmind-path")
         .and_then(|value| value.to_str().ok())
-        .ok_or_else(|| "Missing document path".to_string())?;
-    let path = percent_encoding::percent_decode_str(path)
+        .ok_or_else(|| "Missing file path".to_string())?;
+    percent_encoding::percent_decode_str(path)
         .decode_utf8()
-        .map_err(|_| "Invalid document path".to_string())?;
+        .map(|value| value.into_owned())
+        .map_err(|_| "Invalid document path".to_string())
+}
+
+#[tauri::command]
+fn write_document(request: Request<'_>) -> Result<(), String> {
+    let path = request_path(&request)?;
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err("Expected a binary document payload".to_string());
     };
@@ -245,13 +250,30 @@ fn read_import_file(path: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn write_export(path: String, contents: Vec<u8>) -> Result<(), String> {
-    file_io::write_export(&path, &contents)
+fn write_export(request: Request<'_>) -> Result<(), String> {
+    let path = request_path(&request)?;
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Expected a binary export payload".to_string());
+    };
+
+    file_io::write_export(&path, bytes)
+}
+
+fn font_database() -> Arc<fontdb::Database> {
+    static FONTDB: OnceLock<Arc<fontdb::Database>> = OnceLock::new();
+
+    FONTDB
+        .get_or_init(|| {
+            let mut database = fontdb::Database::new();
+            database.load_system_fonts();
+            Arc::new(database)
+        })
+        .clone()
 }
 
 fn svg_to_pdf(svg: &str) -> Result<Vec<u8>, String> {
     let mut options = usvg::Options::default();
-    options.fontdb_mut().load_system_fonts();
+    options.fontdb = font_database();
     let tree = usvg::Tree::from_str(svg, &options).map_err(|error| error.to_string())?;
     svg2pdf::to_pdf(
         &tree,
@@ -293,12 +315,6 @@ fn recovery_path(app: tauri::AppHandle) -> Result<String, String> {
     Ok(file_io::recovery_archive_path(&data_dir)
         .to_string_lossy()
         .into_owned())
-}
-
-#[tauri::command]
-fn write_recovery(app: tauri::AppHandle, contents: String) -> Result<(), String> {
-    let data_dir = file_io::app_data_dir(&app)?;
-    file_io::write_recovery_to(&data_dir, &contents)
 }
 
 #[tauri::command]
@@ -427,7 +443,6 @@ pub fn run() {
             reveal_export_path,
             read_recovery,
             recovery_path,
-            write_recovery,
             clear_recovery,
             take_pending_open_file,
             set_menu_locale,

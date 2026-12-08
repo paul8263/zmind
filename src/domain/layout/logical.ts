@@ -3,7 +3,7 @@ import { buildNumbering } from '@/domain/model/numbering'
 import type { MarkerLayout } from '@/domain/markers/layout'
 import { CLASSIC_THEME, type MindMapTheme } from '@/domain/theme'
 
-import { measureNodeSize, nodeIndicators, type ImageLayout, type NodeIndicators } from './measure'
+import { measureNode, type ImageLayout, type NodeIndicators } from './measure'
 import type { NodeVisualStyle } from './style'
 import type { RelationshipSide, RoutePoint } from './relationship-route'
 import { buildSummaryLayoutPlan, type SummaryLayoutPlan } from './summary-layout'
@@ -13,6 +13,11 @@ export const H_GAP = 64
 export const V_GAP = 18
 export const ORG_V_GAP = 56
 export const ORG_H_GAP = 32
+
+const EMPTY_SUMMARY_PLAN: SummaryLayoutPlan = {
+  childOrder: new Map(),
+  blocksByParent: new Map(),
+}
 
 export interface Rect {
   x: number
@@ -44,7 +49,6 @@ export interface Connection {
   parentId: string
   childId: string
   path: string
-  samples: Array<{ x: number; y: number }>
   color: string
   width: number
   dasharray?: string
@@ -158,17 +162,8 @@ export function measureSubtree(
   childOrder?: SummaryLayoutPlan['childOrder'],
   numbering?: ReadonlyMap<string, string>,
 ): MeasuredNode {
-  const indicators = nodeIndicators(node)
   const numberLabel = numbering?.get(node.id)
-  const size = measureNodeSize(
-    node.title,
-    depth,
-    node.style,
-    node.markers,
-    indicators,
-    node.image,
-    numberLabel,
-  )
+  const size = measureNode(node, depth, numberLabel)
   const orderedChildren = childOrder?.get(node.id) ?? node.children
   const children = node.collapsed
     ? []
@@ -178,9 +173,10 @@ export function measureSubtree(
 
   if (orientation === 'vertical') {
     const blockWidth = childrenBlockWidth(children)
-    const maxChildHeight = children.length
-      ? Math.max(...children.map((child) => child.subtreeHeight))
-      : 0
+    const maxChildHeight = children.reduce(
+      (max, child) => Math.max(max, child.subtreeHeight),
+      0,
+    )
 
     return {
       node,
@@ -198,9 +194,7 @@ export function measureSubtree(
   }
 
   const blockHeight = childrenBlockHeight(children)
-  const maxChildWidth = children.length
-    ? Math.max(...children.map((child) => child.subtreeWidth))
-    : 0
+  const maxChildWidth = children.reduce((max, child) => Math.max(max, child.subtreeWidth), 0)
 
   return {
     node,
@@ -344,54 +338,6 @@ function connectionBounds(
   }
 }
 
-function sampleCubic(
-  start: { x: number; y: number },
-  control1: { x: number; y: number },
-  control2: { x: number; y: number },
-  end: { x: number; y: number },
-  steps = 18,
-) {
-  const samples: Array<{ x: number; y: number }> = []
-
-  for (let index = 0; index <= steps; index += 1) {
-    const t = index / steps
-    const inverse = 1 - t
-    samples.push({
-      x:
-        inverse ** 3 * start.x +
-        3 * inverse ** 2 * t * control1.x +
-        3 * inverse * t ** 2 * control2.x +
-        t ** 3 * end.x,
-      y:
-        inverse ** 3 * start.y +
-        3 * inverse ** 2 * t * control1.y +
-        3 * inverse * t ** 2 * control2.y +
-        t ** 3 * end.y,
-    })
-  }
-
-  return samples
-}
-
-function samplePolyline(points: Array<{ x: number; y: number }>, step = 12) {
-  const samples: Array<{ x: number; y: number }> = []
-
-  for (let index = 1; index < points.length; index += 1) {
-    const start = points[index - 1]
-    const end = points[index]
-    const count = Math.max(1, Math.ceil(Math.hypot(end.x - start.x, end.y - start.y) / step))
-    for (let part = 0; part <= count; part += 1) {
-      const ratio = part / count
-      samples.push({
-        x: start.x + (end.x - start.x) * ratio,
-        y: start.y + (end.y - start.y) * ratio,
-      })
-    }
-  }
-
-  return samples
-}
-
 function createConnection(parent: LayoutNode, child: LayoutNode, structure: Structure): Connection {
   const id = `${parent.id}->${child.id}`
   const lineStyle = child.node.style?.lineStyle
@@ -405,10 +351,8 @@ function createConnection(parent: LayoutNode, child: LayoutNode, structure: Stru
     const endX = child.x + child.width / 2
     const endY = child.y
     const curve = Math.max((endY - startY) * 0.4, 20)
-    const start = { x: startX, y: startY }
     const control1 = { x: startX, y: startY + curve }
     const control2 = { x: endX, y: endY - curve }
-    const end = { x: endX, y: endY }
 
     return {
       id,
@@ -417,7 +361,6 @@ function createConnection(parent: LayoutNode, child: LayoutNode, structure: Stru
       color,
       width,
       dasharray,
-      samples: sampleCubic(start, control1, control2, end),
       bounds: connectionBounds(startX, startY, endX, endY, curve),
       path: `M ${startX} ${startY} C ${control1.x} ${control1.y}, ${control2.x} ${control2.y}, ${endX} ${endY}`,
     }
@@ -431,12 +374,6 @@ function createConnection(parent: LayoutNode, child: LayoutNode, structure: Stru
 
   if (structure === 'bracket') {
     const midX = (startX + endX) / 2
-    const points = [
-      { x: startX, y: startY },
-      { x: midX, y: startY },
-      { x: midX, y: endY },
-      { x: endX, y: endY },
-    ]
 
     return {
       id,
@@ -446,7 +383,6 @@ function createConnection(parent: LayoutNode, child: LayoutNode, structure: Stru
       width,
       dasharray,
       kind: 'bracket',
-      samples: samplePolyline(points),
       bounds: connectionBounds(startX, startY, endX, endY, 0),
       path: `M ${startX} ${startY} H ${midX} V ${endY} H ${endX}`,
     }
@@ -461,10 +397,6 @@ function createConnection(parent: LayoutNode, child: LayoutNode, structure: Stru
       width,
       dasharray,
       kind: 'straight',
-      samples: samplePolyline([
-        { x: startX, y: startY },
-        { x: endX, y: endY },
-      ]),
       bounds: connectionBounds(startX, startY, endX, endY, 0),
       path: `M ${startX} ${startY} L ${endX} ${endY}`,
     }
@@ -479,8 +411,6 @@ function createConnection(parent: LayoutNode, child: LayoutNode, structure: Stru
     x: leftward ? endX + curve : endX - curve,
     y: endY,
   }
-  const start = { x: startX, y: startY }
-  const end = { x: endX, y: endY }
 
   return {
     id,
@@ -490,11 +420,8 @@ function createConnection(parent: LayoutNode, child: LayoutNode, structure: Stru
     width,
     dasharray,
     kind: 'curve',
-    samples: sampleCubic(start, control1, control2, end),
     bounds: connectionBounds(startX, startY, endX, endY, curve),
-    path: leftward
-      ? `M ${startX} ${startY} C ${control1.x} ${control1.y}, ${control2.x} ${control2.y}, ${endX} ${endY}`
-      : `M ${startX} ${startY} C ${control1.x} ${control1.y}, ${control2.x} ${control2.y}, ${endX} ${endY}`,
+    path: `M ${startX} ${startY} C ${control1.x} ${control1.y}, ${control2.x} ${control2.y}, ${endX} ${endY}`,
   }
 }
 
@@ -521,22 +448,23 @@ export function finishLayout(
       createConnection(byId.get(node.parentId as string) as LayoutNode, node, structure),
     )
 
-  const minX = Math.min(
-    ...nodes.map((node) => node.x),
-    ...guides.map((line) => Math.min(line.x1, line.x2)),
-  )
-  const minY = Math.min(
-    ...nodes.map((node) => node.y),
-    ...guides.map((line) => Math.min(line.y1, line.y2)),
-  )
-  const maxX = Math.max(
-    ...nodes.map((node) => node.x + node.width),
-    ...guides.map((line) => Math.max(line.x1, line.x2)),
-  )
-  const maxY = Math.max(
-    ...nodes.map((node) => node.y + node.height),
-    ...guides.map((line) => Math.max(line.y1, line.y2)),
-  )
+  let minX = Number.POSITIVE_INFINITY
+  let minY = Number.POSITIVE_INFINITY
+  let maxX = Number.NEGATIVE_INFINITY
+  let maxY = Number.NEGATIVE_INFINITY
+
+  for (const node of nodes) {
+    minX = Math.min(minX, node.x)
+    minY = Math.min(minY, node.y)
+    maxX = Math.max(maxX, node.x + node.width)
+    maxY = Math.max(maxY, node.y + node.height)
+  }
+  for (const line of guides) {
+    minX = Math.min(minX, line.x1, line.x2)
+    minY = Math.min(minY, line.y1, line.y2)
+    maxX = Math.max(maxX, line.x1, line.x2)
+    maxY = Math.max(maxY, line.y1, line.y2)
+  }
 
   return {
     nodes,
@@ -657,8 +585,11 @@ function layoutBoth(
   nodes.push(rootLayout)
 
   let top = (totalHeight - rightHeight) / 2
+  const childIndexById = new Map(
+    measured.children.map((child, index) => [child.node.id, index]),
+  )
   for (const child of rightChildren) {
-    const index = measured.children.indexOf(child)
+    const index = childIndexById.get(child.node.id) ?? 0
     placeHorizontal(
       child,
       measured.width + H_GAP,
@@ -675,7 +606,7 @@ function layoutBoth(
 
   top = (totalHeight - leftHeight) / 2
   for (const child of leftChildren) {
-    const index = measured.children.indexOf(child)
+    const index = childIndexById.get(child.node.id) ?? 0
     placeHorizontal(
       child,
       -H_GAP - child.subtreeWidth,
@@ -780,7 +711,8 @@ export function layoutDocument(
   doc: MindMapSheet,
   theme: MindMapTheme = CLASSIC_THEME,
 ): LayoutResult {
-  const plan = buildSummaryLayoutPlan(doc)
+  const plan =
+    doc.summaries.length > 0 ? buildSummaryLayoutPlan(doc) : EMPTY_SUMMARY_PLAN
   const numbering = doc.numbering ? buildNumbering(doc.root) : undefined
   let result: LayoutResult
 

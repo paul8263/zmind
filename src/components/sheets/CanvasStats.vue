@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 import { countSheetStats } from '@/domain/text/count'
 import { useI18n } from '@/i18n'
@@ -13,7 +13,23 @@ const selectedIds = computed(() =>
     ? docStore.selectedNodeIds
     : [],
 )
-const stats = computed(() => countSheetStats(docStore.doc, selectedIds.value))
+const countStats = () => countSheetStats(docStore.doc, selectedIds.value)
+const stats = ref(countStats())
+let statsTimer: ReturnType<typeof setTimeout> | undefined
+
+// Word counting scans every title and note, so coalesce bursts of document edits.
+watch([() => docStore.doc, selectedIds], () => {
+  if (statsTimer) clearTimeout(statsTimer)
+  statsTimer = setTimeout(() => {
+    statsTimer = undefined
+    stats.value = countStats()
+  }, 120)
+})
+
+onBeforeUnmount(() => {
+  if (statsTimer) clearTimeout(statsTimer)
+})
+
 const numberFormat = computed(
   () => new Intl.NumberFormat(locale.value === 'zh' ? 'zh-CN' : 'en-US'),
 )

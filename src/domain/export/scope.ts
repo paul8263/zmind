@@ -16,13 +16,22 @@ export function collectSubtreeIds(root: TopicNode, nodeId: string): Set<string> 
 }
 
 export function scopeBounds(layout: LayoutResult, ids: ReadonlySet<string>): Rect | null {
-  const nodes = layout.nodes.filter((node) => ids.has(node.id))
-  if (nodes.length === 0) return null
+  let minX = Number.POSITIVE_INFINITY
+  let minY = Number.POSITIVE_INFINITY
+  let maxX = Number.NEGATIVE_INFINITY
+  let maxY = Number.NEGATIVE_INFINITY
+  let found = false
 
-  const minX = Math.min(...nodes.map((node) => node.x))
-  const minY = Math.min(...nodes.map((node) => node.y))
-  const maxX = Math.max(...nodes.map((node) => node.x + node.width))
-  const maxY = Math.max(...nodes.map((node) => node.y + node.height))
+  for (const node of layout.nodes) {
+    if (!ids.has(node.id)) continue
+    found = true
+    minX = Math.min(minX, node.x)
+    minY = Math.min(minY, node.y)
+    maxX = Math.max(maxX, node.x + node.width)
+    maxY = Math.max(maxY, node.y + node.height)
+  }
+
+  if (!found) return null
   return { x: minX, y: minY, width: maxX - minX, height: maxY - minY }
 }
 

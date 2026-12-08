@@ -33,6 +33,8 @@ const { t } = useI18n()
 const drag = ref<BoardDragState | null>(null)
 const draggingKey = computed(() => (drag.value?.active ? drag.value.task.key : null))
 const dragOverStatus = computed(() => (drag.value?.active ? drag.value.overStatus : null))
+let pendingPointerMove: PointerEvent | null = null
+let pointerMoveFrame: number | null = null
 
 const statuses: TaskStatus[] = ['todo', 'doing', 'done']
 
@@ -46,12 +48,27 @@ const showGroupHeaders = computed(
   () => props.groupBy === 'canvas' || props.groupBy === 'branch' || props.groupBy === 'priority',
 )
 
+const columnTasks = computed<Record<TaskStatus, TaskItem[]>>(() => {
+  const byStatus: Record<TaskStatus, TaskItem[]> = { todo: [], doing: [], done: [] }
+  for (const task of props.tasks) byStatus[task.status].push(task)
+  return byStatus
+})
+
+const columnGroups = computed<Record<TaskStatus, TaskGroup[]>>(() => {
+  const byStatus = columnTasks.value
+  return {
+    todo: buildTaskGroups(byStatus.todo, boardGroupBy.value),
+    doing: buildTaskGroups(byStatus.doing, boardGroupBy.value),
+    done: buildTaskGroups(byStatus.done, boardGroupBy.value),
+  }
+})
+
 function tasksFor(status: TaskStatus): TaskItem[] {
-  return props.tasks.filter((task) => task.status === status)
+  return columnTasks.value[status]
 }
 
-function groupsFor(status: TaskStatus) {
-  return buildTaskGroups(tasksFor(status), boardGroupBy.value)
+function groupsFor(status: TaskStatus): TaskGroup[] {
+  return columnGroups.value[status]
 }
 
 function progressForStatus(task: TaskItem, status: TaskStatus): string {
@@ -110,7 +127,7 @@ function onCardDragStart(task: TaskItem, event: PointerEvent) {
   window.addEventListener('blur', stopDragging)
 }
 
-function onPointerMove(event: PointerEvent) {
+function handlePointerMove(event: PointerEvent) {
   const state = drag.value
   if (!state) return
 
@@ -120,13 +137,39 @@ function onPointerMove(event: PointerEvent) {
     state.active = true
   }
 
-  event.preventDefault()
   state.x = event.clientX
   state.y = event.clientY
   state.overStatus = columnAt(event.clientX, event.clientY)
 }
 
+function onPointerMove(event: PointerEvent) {
+  if (!drag.value) return
+
+  event.preventDefault()
+  pendingPointerMove = event
+  if (pointerMoveFrame !== null) return
+
+  pointerMoveFrame = requestAnimationFrame(() => {
+    pointerMoveFrame = null
+    const next = pendingPointerMove
+    pendingPointerMove = null
+    if (next) handlePointerMove(next)
+  })
+}
+
+function flushPointerMove() {
+  if (pointerMoveFrame !== null) {
+    cancelAnimationFrame(pointerMoveFrame)
+    pointerMoveFrame = null
+  }
+
+  const next = pendingPointerMove
+  pendingPointerMove = null
+  if (next) handlePointerMove(next)
+}
+
 function onPointerUp() {
+  flushPointerMove()
   const state = drag.value
   if (!state) return
 
@@ -147,6 +190,11 @@ function onDragKeyDown(event: KeyboardEvent) {
 
 function stopDragging() {
   drag.value = null
+  if (pointerMoveFrame !== null) {
+    cancelAnimationFrame(pointerMoveFrame)
+    pointerMoveFrame = null
+  }
+  pendingPointerMove = null
   window.removeEventListener('pointermove', onPointerMove)
   window.removeEventListener('pointerup', onPointerUp)
   window.removeEventListener('pointercancel', stopDragging)

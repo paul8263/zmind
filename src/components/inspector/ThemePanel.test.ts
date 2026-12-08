@@ -28,6 +28,10 @@ const CUSTOM_THEME: MindMapTheme = {
 describe('ThemePanel', () => {
   let pinia: ReturnType<typeof createPinia>
 
+  async function nextFrame() {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+  }
+
   beforeEach(() => {
     localStorage.clear()
     pinia = createPinia()
@@ -97,6 +101,7 @@ describe('ThemePanel', () => {
       .find((item) => item.props('name') === 'theme-canvas')
     row?.vm.$emit('change', '#123456')
     await nextTick()
+    await nextFrame()
 
     expect(themeStore.byId(CUSTOM_THEME.id).canvasBg).toBe('#123456')
     expect(themeStore.previewTheme?.canvasBg).toBe('#123456')
@@ -145,6 +150,7 @@ describe('ThemePanel', () => {
       .find((item) => item.props('name') === 'theme-canvas')
     row?.vm.$emit('change', '#123456')
     await nextTick()
+    await nextFrame()
 
     await wrapper.get('[data-theme-id="classic"]').trigger('click')
     expect(wrapper.find('[data-theme-switch-dialog]').exists()).toBe(true)
@@ -186,6 +192,7 @@ describe('ThemePanel', () => {
       .find((item) => item.props('name') === 'theme-canvas')
     row?.vm.$emit('change', '#123456')
     await nextTick()
+    await nextFrame()
     await wrapper.get('[data-theme-form]').trigger('submit')
 
     expect(themeStore.documentThemes[0]?.canvasBg).toBe('#123456')
@@ -225,6 +232,7 @@ describe('ThemePanel', () => {
       .find((item) => item.props('name') === 'theme-canvas')
     row?.vm.$emit('change', '#123456')
     await nextTick()
+    await nextFrame()
 
     uiStore.setInspectorTab('style')
     await nextTick()

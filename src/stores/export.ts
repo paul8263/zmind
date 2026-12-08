@@ -5,7 +5,7 @@ import { resolveExportTheme, type ExportScope, type ExportThemeMode } from '@/do
 import { ExportTooLargeError, svgToPngBlob } from '@/domain/export/raster'
 import { buildBranchSheet, collectSubtreeIds, scopeBounds } from '@/domain/export/scope'
 import { renderDocumentSvg } from '@/domain/export/svg'
-import { layoutDocument, type Rect } from '@/domain/layout/logical'
+import { layoutDocument, type LayoutResult, type Rect } from '@/domain/layout/logical'
 import { parseMarkdown } from '@/domain/import/markdown'
 import { parseOpml } from '@/domain/import/opml'
 import { markerLabel } from '@/domain/markers/labels'
@@ -99,6 +99,7 @@ export const useExportStore = defineStore('export', {
       const scope = this.effectiveScope()
       let sheet = docStore.doc
       let svgScope: { nodeIds: ReadonlySet<string>; bounds: Rect } | undefined
+      let branchLayout: LayoutResult | undefined
 
       if (scope === 'focus') {
         sheet = useFocusStore().exportSheet
@@ -107,7 +108,10 @@ export const useExportStore = defineStore('export', {
         if (nodeIds) {
           const layout = layoutDocument(docStore.doc, theme)
           const bounds = scopeBounds(layout, nodeIds)
-          if (bounds) svgScope = { nodeIds, bounds }
+          if (bounds) {
+            svgScope = { nodeIds, bounds }
+            branchLayout = layout
+          }
         }
       }
 
@@ -115,6 +119,7 @@ export const useExportStore = defineStore('export', {
         untitledTitle: translate(useUiStore().locale, 'topic.untitled'),
         resolveImage: (src) => useAssetStore().dataUrl(src),
         background: this.transparent ? 'transparent' : 'theme',
+        layout: branchLayout,
         scope: svgScope ?? undefined,
       })
     },
@@ -167,7 +172,7 @@ export const useExportStore = defineStore('export', {
         await yieldToUi()
 
         const bytes = new Uint8Array(await blob.arrayBuffer())
-        await writeExportFile(finalPath, Array.from(bytes))
+        await writeExportFile(finalPath, bytes)
         this.progress = 100
         this.notifyExportSuccess(finalPath)
       } catch (error) {
@@ -203,7 +208,7 @@ export const useExportStore = defineStore('export', {
         await yieldToUi()
 
         const bytes = new TextEncoder().encode(rendered.svg)
-        await writeExportFile(finalPath, Array.from(bytes))
+        await writeExportFile(finalPath, bytes)
         this.progress = 100
         this.notifyExportSuccess(finalPath)
       } catch (error) {
@@ -236,7 +241,7 @@ export const useExportStore = defineStore('export', {
           (marker) => markerLabel(marker, (key, params) => translate(locale, key, params)),
         )
         const bytes = new TextEncoder().encode(markdown)
-        await writeExportFile(finalPath, Array.from(bytes))
+        await writeExportFile(finalPath, bytes)
         this.progress = 100
         this.notifyExportSuccess(finalPath)
       } catch (error) {
@@ -289,7 +294,7 @@ export const useExportStore = defineStore('export', {
           },
         })
         const bytes = new TextEncoder().encode(markdown)
-        await writeExportFile(finalPath, Array.from(bytes))
+        await writeExportFile(finalPath, bytes)
         this.progress = 100
         this.notifyExportSuccess(finalPath)
       } catch (error) {

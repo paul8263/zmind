@@ -193,6 +193,36 @@ function applyPreview() {
   if (docStore.doc.themeId !== id) docStore.setTheme(id)
 }
 
+let previewFrame: number | null = null
+let previewPending = false
+
+function cancelPreviewFrame() {
+  if (previewFrame !== null) {
+    cancelAnimationFrame(previewFrame)
+    previewFrame = null
+  }
+  previewPending = false
+}
+
+function schedulePreview() {
+  if (!editingId.value) return
+
+  // Apply the first change immediately so single edits stay synchronous, then
+  // coalesce the rest of a color-picker drag into the next animation frame.
+  if (previewFrame !== null) {
+    previewPending = true
+    return
+  }
+
+  applyPreview()
+  previewFrame = requestAnimationFrame(() => {
+    previewFrame = null
+    if (!previewPending) return
+    previewPending = false
+    schedulePreview()
+  })
+}
+
 function startCreate() {
   editingId.value = null
   editingSource.value = null
@@ -370,7 +400,7 @@ watch(
     draftName.value,
   ],
   () => {
-    if (editingId.value) applyPreview()
+    if (editingId.value) schedulePreview()
   },
 )
 
@@ -398,6 +428,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown, true)
+  cancelPreviewFrame()
   registerInspectorTabGuard(null)
   if (editingId.value) {
     const original = originalThemeId.value

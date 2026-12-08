@@ -8,7 +8,7 @@ import type {
 import { buildRelationshipGeometry } from './relationship-geometry'
 import { type RelationshipSide } from './relationship-route'
 import { layoutSummary } from './summary-layout'
-import type { MindMapSheet } from '@/domain/model/types'
+import type { MindMapSheet, Relationship } from '@/domain/model/types'
 import type { MindMapTheme } from '@/domain/theme'
 
 const BOUNDARY_PADDING = 16
@@ -35,10 +35,17 @@ function collectSubtree(layout: LayoutResult, nodeIds: string[]): LayoutNode[] {
 function unionBounds(nodes: LayoutNode[]): { x: number; y: number; width: number; height: number } {
   if (nodes.length === 0) return { x: 0, y: 0, width: 0, height: 0 }
 
-  const minX = Math.min(...nodes.map((node) => node.x))
-  const minY = Math.min(...nodes.map((node) => node.y))
-  const maxX = Math.max(...nodes.map((node) => node.x + node.width))
-  const maxY = Math.max(...nodes.map((node) => node.y + node.height))
+  let minX = Number.POSITIVE_INFINITY
+  let minY = Number.POSITIVE_INFINITY
+  let maxX = Number.NEGATIVE_INFINITY
+  let maxY = Number.NEGATIVE_INFINITY
+
+  for (const node of nodes) {
+    minX = Math.min(minX, node.x)
+    minY = Math.min(minY, node.y)
+    maxX = Math.max(maxX, node.x + node.width)
+    maxY = Math.max(maxY, node.y + node.height)
+  }
 
   return { x: minX, y: minY, width: maxX - minX, height: maxY - minY }
 }
@@ -121,60 +128,68 @@ function preferredSideFor(
   }
 }
 
+export function layoutRelationship(
+  sheet: MindMapSheet,
+  layout: LayoutResult,
+  relationship: Relationship,
+  theme: MindMapTheme,
+): RelationshipLayout | null {
+  const from = layout.byId.get(relationship.fromId)
+  const to = layout.byId.get(relationship.toId)
+  if (!from || !to) return null
+
+  const geometry = buildRelationshipGeometry({
+    relationship,
+    from: {
+      x: from.x,
+      y: from.y,
+      width: from.width,
+      height: from.height,
+      hasChildren: from.node.children.length > 0,
+    },
+    to: {
+      x: to.x,
+      y: to.y,
+      width: to.width,
+      height: to.height,
+      hasChildren: to.node.children.length > 0,
+    },
+    preferredSide: preferredSideFor(sheet, layout, from, to),
+  })
+  const color = relationship.style?.color ?? theme.branchPalette[0] ?? theme.rootFill
+
+  return {
+    id: relationship.id,
+    path: geometry.path,
+    label: relationship.label,
+    color,
+    width: relationship.style?.width ?? 2,
+    dasharray: relationship.style?.dashed ? '6 5' : undefined,
+    arrow: relationship.style?.arrow ?? 'target',
+    labelX: geometry.labelX,
+    labelY: geometry.labelY,
+    bounds: geometry.bounds,
+    lineType: geometry.lineType,
+    startSide: geometry.startSide,
+    endSide: geometry.endSide,
+    anchorFrom: geometry.anchorFrom,
+    anchorTo: geometry.anchorTo,
+    controlFrom: geometry.controlFrom,
+    controlTo: geometry.controlTo,
+    controlRods: geometry.controlRods,
+    startTangent: geometry.startTangent,
+    endTangent: geometry.endTangent,
+  }
+}
+
 function layoutRelationships(
   sheet: MindMapSheet,
   layout: LayoutResult,
   theme: MindMapTheme,
 ): RelationshipLayout[] {
   return sheet.relationships.flatMap((relationship) => {
-    const from = layout.byId.get(relationship.fromId)
-    const to = layout.byId.get(relationship.toId)
-    if (!from || !to) return []
-
-    const geometry = buildRelationshipGeometry({
-      relationship,
-      from: {
-        x: from.x,
-        y: from.y,
-        width: from.width,
-        height: from.height,
-        hasChildren: from.node.children.length > 0,
-      },
-      to: {
-        x: to.x,
-        y: to.y,
-        width: to.width,
-        height: to.height,
-        hasChildren: to.node.children.length > 0,
-      },
-      preferredSide: preferredSideFor(sheet, layout, from, to),
-    })
-    const color = relationship.style?.color ?? theme.branchPalette[0] ?? theme.rootFill
-
-    return [
-      {
-        id: relationship.id,
-        path: geometry.path,
-        label: relationship.label,
-        color,
-        width: relationship.style?.width ?? 2,
-        dasharray: relationship.style?.dashed ? '6 5' : undefined,
-        arrow: relationship.style?.arrow ?? 'target',
-        labelX: geometry.labelX,
-        labelY: geometry.labelY,
-        bounds: geometry.bounds,
-        lineType: geometry.lineType,
-        startSide: geometry.startSide,
-        endSide: geometry.endSide,
-        anchorFrom: geometry.anchorFrom,
-        anchorTo: geometry.anchorTo,
-        controlFrom: geometry.controlFrom,
-        controlTo: geometry.controlTo,
-        controlRods: geometry.controlRods,
-        startTangent: geometry.startTangent,
-        endTangent: geometry.endTangent,
-      },
-    ]
+    const result = layoutRelationship(sheet, layout, relationship, theme)
+    return result ? [result] : []
   })
 }
 
@@ -187,36 +202,36 @@ export function decorateLayout(
   const summaries = layoutSummaries(sheet, layout, theme)
   const relationships = layoutRelationships(sheet, layout, theme)
 
-  const extraRects = [
-    ...boundaries.map((boundary) => ({
-      x: boundary.x,
-      y: boundary.y,
-      width: boundary.width,
-      height: boundary.height,
-    })),
-    ...summaries.map((summary) => ({
-      x: summary.x,
-      y: summary.y,
-      width: summary.width,
-      height: summary.height,
-    })),
-    ...relationships.map((relationship) => relationship.bounds),
-  ]
-
-  if (extraRects.length === 0) {
+  if (boundaries.length === 0 && summaries.length === 0 && relationships.length === 0) {
     return { ...layout, boundaries, summaries, relationships }
   }
 
-  const minX = Math.min(layout.bounds.x, ...extraRects.map((rect) => rect.x))
-  const minY = Math.min(layout.bounds.y, ...extraRects.map((rect) => rect.y))
-  const maxX = Math.max(
-    layout.bounds.x + layout.bounds.width,
-    ...extraRects.map((rect) => rect.x + rect.width),
-  )
-  const maxY = Math.max(
-    layout.bounds.y + layout.bounds.height,
-    ...extraRects.map((rect) => rect.y + rect.height),
-  )
+  let minX = layout.bounds.x
+  let minY = layout.bounds.y
+  let maxX = layout.bounds.x + layout.bounds.width
+  let maxY = layout.bounds.y + layout.bounds.height
+
+  const include = (x: number, y: number, width: number, height: number) => {
+    minX = Math.min(minX, x)
+    minY = Math.min(minY, y)
+    maxX = Math.max(maxX, x + width)
+    maxY = Math.max(maxY, y + height)
+  }
+
+  for (const boundary of boundaries) {
+    include(boundary.x, boundary.y, boundary.width, boundary.height)
+  }
+  for (const summary of summaries) {
+    include(summary.x, summary.y, summary.width, summary.height)
+  }
+  for (const relationship of relationships) {
+    include(
+      relationship.bounds.x,
+      relationship.bounds.y,
+      relationship.bounds.width,
+      relationship.bounds.height,
+    )
+  }
 
   return {
     ...layout,

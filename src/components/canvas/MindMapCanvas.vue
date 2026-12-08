@@ -45,8 +45,9 @@ import { useLayout } from '@/composables/useLayout'
 import { useNodeClipboard } from '@/composables/useNodeClipboard'
 import { useNodeNavigation } from '@/composables/useNodeNavigation'
 import { cullLayout } from '@/domain/layout/culling'
+import { layoutRelationship } from '@/domain/layout/decorations'
 import { resolveDropTarget, type DropTarget } from '@/domain/layout/drop'
-import type { LayoutNode } from '@/domain/layout/logical'
+import type { LayoutNode, LayoutResult, RelationshipLayout } from '@/domain/layout/logical'
 import type { Rect } from '@/domain/layout/logical'
 import { buildDropPreview, type DropPreview } from '@/domain/layout/preview'
 import {
@@ -56,10 +57,16 @@ import {
 import { groupSummarySelection } from '@/domain/layout/summary-groups'
 import { resolveNodeStyle } from '@/domain/layout/style'
 import { isDescendant, topLevelSelection } from '@/domain/model/tree'
+import type { Relationship, RelationshipLineType } from '@/domain/model/types'
 import type { TextRange } from '@/domain/search/search'
 import { SHORTCUT_GROUPS } from '@/domain/shortcuts'
 import { useI18n } from '@/i18n'
 import { runCommand } from '@/lib/commandBus'
+import {
+  focusContextMenuItem,
+  focusFirstContextMenuItem,
+  positionContextMenu,
+} from '@/lib/contextMenu'
 import { hasOpenTransientOverlay } from '@/lib/transientOverlay'
 import { useClipboardStore } from '@/stores/clipboard'
 import { useDocumentStore } from '@/stores/document'
@@ -111,8 +118,9 @@ interface RelationshipDragState {
   relationshipId: string
   handle: RelationshipHandleKind
   pointerId: number
-  mergeKey: string
+  lineType: RelationshipLineType
   changed: boolean
+  preview: Relationship | null
 }
 
 type ContextMenuKind = 'node' | 'canvas'
@@ -154,8 +162,10 @@ const containerRef = ref<HTMLDivElement | null>(null)
 const drag = ref<DragState | null>(null)
 const marquee = ref<MarqueeState | null>(null)
 const relationshipDrag = ref<RelationshipDragState | null>(null)
+const relationshipPreview = shallowRef<RelationshipLayout | null>(null)
 const editingRelationshipId = ref<string | null>(null)
 const dropPreview = shallowRef<DropPreview | null>(null)
+const suspendedLayout = shallowRef<LayoutResult | null>(null)
 let previewKey: string | null = null
 const previewCache = new Map<string, DropPreview | null>()
 const shortcutsOpen = ref(false)
@@ -205,9 +215,31 @@ const minimapViewport = computed(() => {
     height: height / scale,
   }
 })
-const activeLayout = computed(() => dropPreview.value?.layout ?? layout.value)
+const activeLayout = computed(() => {
+  if (uiStore.taskViewOpen && suspendedLayout.value) return suspendedLayout.value
+  return dropPreview.value?.layout ?? layout.value
+})
+watch(
+  () => uiStore.taskViewOpen,
+  (open) => {
+    if (open) {
+      suspendedLayout.value = layout.value
+      closeContextMenu()
+    } else {
+      suspendedLayout.value = null
+    }
+  },
+  { immediate: true },
+)
 const dimmedIds = computed(() => {
-  if (presentationStore.active || !focusStore.active || focusStore.display !== 'dim') return null
+  if (
+    presentationStore.active ||
+    uiStore.taskViewOpen ||
+    !focusStore.active ||
+    focusStore.display !== 'dim'
+  ) {
+    return null
+  }
 
   const focusIds = focusStore.focusIds
   return new Set(layout.value.nodes.filter((node) => !focusIds.has(node.id)).map((node) => node.id))
@@ -273,6 +305,14 @@ const visibleNodes = computed(() => {
   const hidden = new Set(draggedIds)
   return nodes.filter((node) => !hidden.has(node.id))
 })
+const displayRelationships = computed(() => {
+  const preview = relationshipPreview.value
+  if (!preview) return renderLayout.value.relationships
+
+  return renderLayout.value.relationships.map((relationship) =>
+    relationship.id === preview.id ? preview : relationship,
+  )
+})
 const isEmpty = computed(() => docStore.doc.root.children.length === 0 && !docStore.editingNodeId)
 const contextNode = computed(() => {
   const state = contextMenu.value
@@ -315,7 +355,7 @@ const selectedRelationshipId = computed(() =>
 )
 const editingRelationship = computed(() => {
   const id = editingRelationshipId.value
-  if (!id) return null
+  if (!id || uiStore.taskViewOpen) return null
   return layout.value.relationships.find((item) => item.id === id) ?? null
 })
 const selectedSummaryId = computed(() =>
@@ -339,12 +379,6 @@ function searchStateFor(id: string): 'none' | 'match' | 'active' {
 
 function titleRangesFor(id: string): TextRange[] {
   return searchTitleRanges.value.get(id) ?? EMPTY_RANGES
-}
-
-function rangesSignature(id: string): string {
-  return titleRangesFor(id)
-    .map((range) => `${range.start}-${range.end}`)
-    .join(',')
 }
 
 const contextMenuItems = computed<ContextMenuItem[]>(() => {
@@ -616,6 +650,9 @@ const dragNode = computed(() => {
   return state ? layout.value.byId.get(state.nodeId) : undefined
 })
 
+const selectedNodeIdSet = computed(() => docStore.selectedNodeIdSet)
+const draggedNodeIdSet = computed(() => new Set(drag.value?.nodeIds ?? []))
+
 const dropNode = computed(() => {
   const state = drag.value
   const target = state?.target
@@ -706,6 +743,18 @@ const dropIndicator = computed(() => {
 let panning = false
 let lastPointerX = 0
 let lastPointerY = 0
+let pendingPointerMove: PointerEvent | null = null
+let pointerMoveFrame: number | null = null
+interface PendingWheel {
+  clientX: number
+  clientY: number
+  deltaX: number
+  deltaY: number
+  ctrlKey: boolean
+  metaKey: boolean
+}
+let pendingWheel: PendingWheel | null = null
+let wheelFrame: number | null = null
 let hasFitted = false
 let startupAutoFit = true
 let startupAutoFitTimer: ReturnType<typeof setTimeout> | null = null
@@ -754,14 +803,14 @@ function nodeMemo(node: LayoutNode) {
     node.branchColor,
     node.numberLabel,
     dimmedIds.value?.has(node.id) === true,
-    docStore.selectedNodeIds.includes(node.id),
+    selectedNodeIdSet.value.has(node.id),
     docStore.selectedNodeId === node.id,
     presentationStore.active,
     presentationStore.activeNodeId === node.id,
     docStore.editingNodeId === node.id && docStore.editingSource === 'canvas',
-    drag.value?.active === true && drag.value.nodeIds.includes(node.id),
+    drag.value?.active === true && draggedNodeIdSet.value.has(node.id),
     searchStateFor(node.id),
-    rangesSignature(node.id),
+    titleRangesFor(node.id),
     uiStore.locale,
     theme.value,
   ]
@@ -874,10 +923,18 @@ function onMinimapNavigate(x: number, y: number) {
 function unionRect(nodes: LayoutNode[]): Rect | null {
   if (nodes.length === 0) return null
 
-  const minX = Math.min(...nodes.map((node) => node.x))
-  const minY = Math.min(...nodes.map((node) => node.y))
-  const maxX = Math.max(...nodes.map((node) => node.x + node.width))
-  const maxY = Math.max(...nodes.map((node) => node.y + node.height))
+  let minX = Number.POSITIVE_INFINITY
+  let minY = Number.POSITIVE_INFINITY
+  let maxX = Number.NEGATIVE_INFINITY
+  let maxY = Number.NEGATIVE_INFINITY
+
+  for (const node of nodes) {
+    minX = Math.min(minX, node.x)
+    minY = Math.min(minY, node.y)
+    maxX = Math.max(maxX, node.x + node.width)
+    maxY = Math.max(maxY, node.y + node.height)
+  }
+
   return { x: minX, y: minY, width: maxX - minX, height: maxY - minY }
 }
 
@@ -1124,18 +1181,12 @@ function openContextMenu(kind: ContextMenuKind, nodeId: string | null, event: Mo
     const element = contextMenuRef.value
     if (!element || !contextMenu.value) return
 
-    const rect = element.getBoundingClientRect()
-    contextMenu.value.x = Math.max(
-      8,
-      Math.min(contextMenu.value.x, window.innerWidth - rect.width - 8),
-    )
-    contextMenu.value.y = Math.max(
-      8,
-      Math.min(contextMenu.value.y, window.innerHeight - rect.height - 8),
-    )
-    element
-      .querySelector<HTMLButtonElement>('[data-context-item]:not(:disabled)')
-      ?.focus({ preventScroll: true })
+    const position = positionContextMenu(element, contextMenu.value.x, contextMenu.value.y)
+    if (position) {
+      contextMenu.value.x = position.x
+      contextMenu.value.y = position.y
+    }
+    focusFirstContextMenuItem(element, '[data-context-item]:not(:disabled)')
   })
 }
 
@@ -1149,16 +1200,7 @@ function runContextItem(item: ContextMenuItem) {
 }
 
 function focusContextItem(direction: 1 | -1) {
-  const items = Array.from(
-    contextMenuRef.value?.querySelectorAll<HTMLButtonElement>(
-      '[data-context-item]:not(:disabled)',
-    ) ?? [],
-  )
-  if (items.length === 0) return
-
-  const current = items.findIndex((item) => item === document.activeElement)
-  const next = current < 0 ? 0 : (current + direction + items.length) % items.length
-  items[next]?.focus({ preventScroll: true })
+  focusContextMenuItem(contextMenuRef.value, '[data-context-item]:not(:disabled)', direction)
 }
 
 function onCanvasContextMenu(event: MouseEvent) {
@@ -1189,21 +1231,58 @@ function onWindowBlur() {
   closeContextMenu()
 }
 
-function onWheel(event: WheelEvent) {
-  if (presentationStore.active) return
-
+function applyWheel(wheel: PendingWheel) {
   const element = containerRef.value
   if (!element) return
 
+  if (wheel.ctrlKey || wheel.metaKey) {
+    const rect = element.getBoundingClientRect()
+    const factor = Math.exp(-wheel.deltaY * 0.0015)
+    viewportStore.zoomAt(wheel.clientX - rect.left, wheel.clientY - rect.top, factor)
+    return
+  }
+
+  viewportStore.panBy(-wheel.deltaX, -wheel.deltaY)
+}
+
+function onWheel(event: WheelEvent) {
+  if (presentationStore.active) return
+  if (!containerRef.value) return
+
   closeContextMenu()
 
-  if (event.ctrlKey || event.metaKey) {
-    const rect = element.getBoundingClientRect()
-    const factor = Math.exp(-event.deltaY * 0.0015)
-    viewportStore.zoomAt(event.clientX - rect.left, event.clientY - rect.top, factor)
-  } else {
-    viewportStore.panBy(-event.deltaX, -event.deltaY)
+  const wheel: PendingWheel = {
+    clientX: event.clientX,
+    clientY: event.clientY,
+    deltaX: event.deltaX,
+    deltaY: event.deltaY,
+    ctrlKey: event.ctrlKey,
+    metaKey: event.metaKey,
   }
+
+  // Apply the first event immediately so a single wheel tick stays synchronous,
+  // then merge the rest of a trackpad burst into one update per frame.
+  if (wheelFrame !== null) {
+    if (pendingWheel) {
+      pendingWheel.deltaX += wheel.deltaX
+      pendingWheel.deltaY += wheel.deltaY
+      pendingWheel.clientX = wheel.clientX
+      pendingWheel.clientY = wheel.clientY
+      pendingWheel.ctrlKey = wheel.ctrlKey || pendingWheel.ctrlKey
+      pendingWheel.metaKey = wheel.metaKey || pendingWheel.metaKey
+    } else {
+      pendingWheel = wheel
+    }
+    return
+  }
+
+  applyWheel(wheel)
+  wheelFrame = requestAnimationFrame(() => {
+    wheelFrame = null
+    const pending = pendingWheel
+    pendingWheel = null
+    if (pending) applyWheel(pending)
+  })
 }
 
 function dismissTransientOverlay(): boolean {
@@ -1270,7 +1349,7 @@ function updateMarquee(event: PointerEvent) {
   const right = Math.max(start.x, current.x)
   const bottom = Math.max(start.y, current.y)
 
-  const hits = layout.value.nodes
+  const hits = renderLayout.value.nodes
     .filter(
       (node) =>
         node.x <= right &&
@@ -1320,7 +1399,7 @@ function onNodeDragStart(id: string, event: PointerEvent) {
   const topLevel = topLevelSelection(docStore.doc.root, selected)
   const nodeIds = topLevel.includes(id) && topLevel.length > 1 ? topLevel : [id]
 
-  if (!selected.includes(id) || !topLevel.includes(id)) docStore.select(id)
+  if (!selectedNodeIdSet.value.has(id) || !topLevel.includes(id)) docStore.select(id)
 
   closeContextMenu()
   clearDropPreview()
@@ -1413,7 +1492,16 @@ function cancelDrag() {
   }
 }
 
-let relationshipGestureId = 0
+function setRelationshipPreview(
+  state: RelationshipDragState,
+  preview: Relationship | null,
+) {
+  state.preview = preview
+  state.changed = preview !== null
+  relationshipPreview.value = preview
+    ? layoutRelationship(docStore.doc, layout.value, preview, theme.value)
+    : null
+}
 
 function onRelationshipHandleDown(payload: {
   id: string
@@ -1426,14 +1514,15 @@ function onRelationshipHandleDown(payload: {
   if (!relationship) return
 
   onSelectEntity('relationship', relationship.id)
-  relationshipGestureId += 1
   relationshipDrag.value = {
     relationshipId: relationship.id,
     handle: payload.handle,
     pointerId: payload.event.pointerId,
-    mergeKey: `relationship:${relationship.id}:${payload.handle}:${relationshipGestureId}`,
+    lineType: relationship.style?.line ?? 'orthogonal',
     changed: false,
+    preview: null,
   }
+  relationshipPreview.value = null
 
   const element = containerRef.value
   if (element && !element.hasPointerCapture(payload.event.pointerId)) {
@@ -1460,10 +1549,20 @@ function updateRelationshipDrag(event: PointerEvent) {
       { x: node.x, y: node.y, width: node.width, height: node.height },
       world,
     )
-    const changed = docStore.setRelationshipAnchor(state.relationshipId, endpoint, anchor, {
-      mergeKey: state.mergeKey,
+    const previous = relationship.anchors?.[endpoint]
+    if (
+      previous &&
+      previous.side === anchor.side &&
+      Math.abs(previous.position - anchor.position) < 1e-6
+    ) {
+      setRelationshipPreview(state, null)
+      return
+    }
+
+    setRelationshipPreview(state, {
+      ...relationship,
+      anchors: { ...(relationship.anchors ?? {}), [endpoint]: anchor },
     })
-    if (changed) state.changed = true
     return
   }
 
@@ -1474,11 +1573,13 @@ function updateRelationshipDrag(event: PointerEvent) {
   const anchor = endpoint === 'from' ? relationshipLayout?.anchorFrom : relationshipLayout?.anchorTo
   if (!anchor) return
 
-  if (relationshipLayout?.lineType === 'orthogonal') {
+  if (state.lineType === 'orthogonal') {
     const startHorizontal =
-      relationshipLayout.startSide === 'left' || relationshipLayout.startSide === 'right'
-    const from = relationshipLayout.anchorFrom
-    const to = relationshipLayout.anchorTo
+      relationshipLayout?.startSide === 'left' || relationshipLayout?.startSide === 'right'
+    const from = relationshipLayout?.anchorFrom
+    const to = relationshipLayout?.anchorTo
+    if (!from || !to) return
+
     const controls = startHorizontal
       ? {
           from: { dx: world.x - from.x, dy: 0 },
@@ -1488,20 +1589,59 @@ function updateRelationshipDrag(event: PointerEvent) {
           from: { dx: 0, dy: world.y - from.y },
           to: { dx: 0, dy: world.y - to.y },
         }
-    const changed = docStore.setRelationshipControls(state.relationshipId, controls, {
-      mergeKey: state.mergeKey,
-    })
-    if (changed) state.changed = true
+    const previous = relationship.controls
+    if (
+      previous?.from?.dx === controls.from.dx &&
+      previous?.from?.dy === controls.from.dy &&
+      previous?.to?.dx === controls.to.dx &&
+      previous?.to?.dy === controls.to.dy
+    ) {
+      setRelationshipPreview(state, null)
+      return
+    }
+
+    setRelationshipPreview(state, { ...relationship, controls })
     return
   }
 
-  const changed = docStore.setRelationshipControl(
+  const offset = { dx: world.x - anchor.x, dy: world.y - anchor.y }
+  const previous = relationship.controls?.[endpoint]
+  if (previous?.dx === offset.dx && previous?.dy === offset.dy) {
+    setRelationshipPreview(state, null)
+    return
+  }
+
+  setRelationshipPreview(state, {
+    ...relationship,
+    controls: { ...(relationship.controls ?? {}), [endpoint]: offset },
+  })
+}
+
+function commitRelationshipDrag(state: RelationshipDragState) {
+  const preview = state.preview
+  if (!preview) return
+
+  if (state.handle === 'anchor-from' || state.handle === 'anchor-to') {
+    const endpoint = state.handle === 'anchor-from' ? 'from' : 'to'
+    docStore.setRelationshipAnchor(
+      state.relationshipId,
+      endpoint,
+      preview.anchors?.[endpoint] ?? null,
+    )
+    return
+  }
+
+  const endpoint = state.handle === 'control-from' ? 'from' : 'to'
+  if (state.lineType === 'orthogonal') {
+    docStore.setRelationshipControls(state.relationshipId, preview.controls ?? null)
+    return
+  }
+
+  docStore.setRelationshipControl(
     state.relationshipId,
     endpoint,
-    { dx: world.x - anchor.x, dy: world.y - anchor.y },
-    { mergeKey: state.mergeKey },
+    preview.controls?.[endpoint] ?? null,
   )
-  if (changed) state.changed = true
 }
 
 function stopRelationshipDrag(cancel: boolean): boolean {
@@ -1509,14 +1649,16 @@ function stopRelationshipDrag(cancel: boolean): boolean {
   if (!state) return false
 
   relationshipDrag.value = null
+  relationshipPreview.value = null
+  if (!cancel && state.changed) commitRelationshipDrag(state)
+
   if (containerRef.value?.hasPointerCapture(state.pointerId)) {
     containerRef.value.releasePointerCapture(state.pointerId)
   }
-  if (cancel && state.changed) docStore.undo()
   return true
 }
 
-function onPointerMove(event: PointerEvent) {
+function handlePointerMove(event: PointerEvent) {
   if (relationshipDrag.value) {
     updateRelationshipDrag(event)
     return
@@ -1536,7 +1678,31 @@ function onPointerMove(event: PointerEvent) {
   lastPointerY = event.clientY
 }
 
+function onPointerMove(event: PointerEvent) {
+  pendingPointerMove = event
+  if (pointerMoveFrame !== null) return
+
+  pointerMoveFrame = requestAnimationFrame(() => {
+    pointerMoveFrame = null
+    const next = pendingPointerMove
+    pendingPointerMove = null
+    if (next) handlePointerMove(next)
+  })
+}
+
+function flushPointerMove() {
+  if (pointerMoveFrame !== null) {
+    cancelAnimationFrame(pointerMoveFrame)
+    pointerMoveFrame = null
+  }
+
+  const next = pendingPointerMove
+  pendingPointerMove = null
+  if (next) handlePointerMove(next)
+}
+
 function onPointerUp(event: PointerEvent) {
+  flushPointerMove()
   if (stopRelationshipDrag(false)) return
   if (finishMarquee()) return
   if (finishDrag()) return
@@ -1550,6 +1716,7 @@ function onPointerUp(event: PointerEvent) {
 }
 
 function onPointerCancel(event: PointerEvent) {
+  flushPointerMove()
   if (stopRelationshipDrag(true)) return
   if (marquee.value) {
     const state = marquee.value
@@ -1644,7 +1811,7 @@ function selectRight(node?: LayoutNode) {
 }
 
 function onKeyDown(event: KeyboardEvent) {
-  if (presentationStore.active) return
+  if (presentationStore.active || uiStore.taskViewOpen) return
 
   if (relationshipDrag.value) {
     if (event.key === 'Escape') {
@@ -1837,7 +2004,7 @@ function onKeyDown(event: KeyboardEvent) {
 }
 
 function ensureNodeVisible(nodeId: string) {
-  if (presentationStore.active) return
+  if (presentationStore.active || uiStore.taskViewOpen) return
 
   const node = layout.value.byId.get(nodeId)
   if (!node) return
@@ -2041,6 +2208,8 @@ onBeforeUnmount(() => {
   if (startupAutoFitTimer) clearTimeout(startupAutoFitTimer)
   if (interactionTimer) clearTimeout(interactionTimer)
   if (presentationResizeTimer) clearTimeout(presentationResizeTimer)
+  if (pointerMoveFrame !== null) cancelAnimationFrame(pointerMoveFrame)
+  if (wheelFrame !== null) cancelAnimationFrame(wheelFrame)
 })
 </script>
 
@@ -2056,7 +2225,7 @@ onBeforeUnmount(() => {
     data-mindmap-canvas
     :data-presentation-canvas="presentationStore.active ? 'true' : undefined"
     :data-presentation-active-node="presentationStore.activeNodeId ?? undefined"
-    :data-total-nodes="layout.nodes.length"
+    :data-total-nodes="activeLayout.nodes.length"
     :data-rendered-nodes="renderLayout.nodes.length"
     tabindex="-1"
     @pointerdown="onBackgroundPointerDown"
@@ -2101,11 +2270,11 @@ onBeforeUnmount(() => {
         :selected="
           presentationStore.active
             ? presentationStore.activeNodeId === node.id
-            : docStore.selectedNodeIds.includes(node.id)
+            : selectedNodeIdSet.has(node.id)
         "
         :primary="!presentationStore.active && docStore.selectedNodeId === node.id"
         :editing="docStore.editingNodeId === node.id && docStore.editingSource === 'canvas'"
-        :dragging="drag?.active && drag.nodeIds.includes(node.id)"
+        :dragging="drag?.active && draggedNodeIdSet.has(node.id)"
         :dimmed="dimmedIds?.has(node.id) === true"
         :theme="theme"
         :search-state="searchStateFor(node.id)"
@@ -2123,7 +2292,7 @@ onBeforeUnmount(() => {
       />
 
       <RelationshipLayer
-        :relationships="renderLayout.relationships"
+        :relationships="displayRelationships"
         :bounds="layerBounds"
         :selected-id="selectedRelationshipId"
         :editing-id="editingRelationshipId"
@@ -2245,7 +2414,12 @@ onBeforeUnmount(() => {
     </div>
 
     <CanvasMinimap
-      v-if="!presentationStore.active && uiStore.minimapOpen && minimapViewport"
+      v-if="
+        !presentationStore.active &&
+        !uiStore.taskViewOpen &&
+        uiStore.minimapOpen &&
+        minimapViewport
+      "
       :layout="activeLayout"
       :viewport="minimapViewport"
       :selected-ids="docStore.selectedNodeIds"

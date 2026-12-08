@@ -49,6 +49,7 @@ export function measureImage(image: ImageRef | undefined): ImageLayout | null {
 }
 
 let context: CanvasRenderingContext2D | null | undefined
+const MAX_TEXT_CACHE_ENTRIES = 50_000
 const widthCache = new Map<string, number>()
 
 function getMeasureContext(): CanvasRenderingContext2D | null {
@@ -85,6 +86,7 @@ function measureTextWidth(text: string, font: string): number {
     width = text.length * fontSize * 0.6
   }
 
+  if (widthCache.size >= MAX_TEXT_CACHE_ENTRIES) widthCache.clear()
   widthCache.set(key, width)
   return width
 }
@@ -173,4 +175,38 @@ export function measureNodeSize(
     indicators: resolvedIndicators,
     imageLayout,
   }
+}
+
+const nodeMeasureCache = new WeakMap<TopicNode, Map<string, MeasuredNodeSize>>()
+
+/**
+ * Caches measurements by node object identity. Documents are produced immutably,
+ * so unchanged nodes keep their identity across edits and can reuse their size.
+ */
+export function measureNode(
+  node: TopicNode,
+  depth: number,
+  numberLabel?: string,
+): MeasuredNodeSize {
+  let byKey = nodeMeasureCache.get(node)
+  if (!byKey) {
+    byKey = new Map()
+    nodeMeasureCache.set(node, byKey)
+  }
+
+  const key = `${depth}\u0000${numberLabel ?? ''}`
+  const cached = byKey.get(key)
+  if (cached) return cached
+
+  const measured = measureNodeSize(
+    node.title,
+    depth,
+    node.style,
+    node.markers,
+    nodeIndicators(node),
+    node.image,
+    numberLabel,
+  )
+  byKey.set(key, measured)
+  return measured
 }

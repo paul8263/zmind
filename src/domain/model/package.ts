@@ -1,4 +1,4 @@
-import { strToU8, unzipSync, zipSync } from 'fflate'
+import { strToU8, unzip, unzipSync, zip, zipSync } from 'fflate'
 
 import type { MindMapTheme } from '../theme'
 import { parseCustomThemes } from '../theme'
@@ -52,6 +52,22 @@ function parseThemes(bytes: Uint8Array | undefined): MindMapTheme[] {
   }
 }
 
+function parsePackageEntries(
+  entries: Record<string, Uint8Array>,
+): WorkbookPackage | null {
+  const documentBytes = entries[DOCUMENT_ENTRY]
+  if (!documentBytes) return null
+
+  const workbook = parseDocument(decodeText(documentBytes))
+  if (!workbook) return null
+
+  return {
+    workbook,
+    assets: readAssets(entries),
+    themes: parseThemes(entries[THEMES_ENTRY]),
+  }
+}
+
 export function parseWorkbookPackage(
   input: ArrayBuffer | Uint8Array,
 ): WorkbookPackage | null {
@@ -69,23 +85,31 @@ export function parseWorkbookPackage(
     return null
   }
 
-  const documentBytes = entries[DOCUMENT_ENTRY]
-  if (!documentBytes) return null
+  return parsePackageEntries(entries)
+}
 
-  const workbook = parseDocument(decodeText(documentBytes))
-  if (!workbook) return null
+export function parseWorkbookPackageAsync(
+  input: ArrayBuffer | Uint8Array,
+): Promise<WorkbookPackage | null> {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input)
 
-  const assets: Record<string, Uint8Array> = {}
-  for (const [name, content] of Object.entries(entries)) {
-    if (!name.startsWith(ASSET_PREFIX) || content.length === 0) continue
-    assets[`asset:${name.slice(ASSET_PREFIX.length)}`] = content
+  if (!isZip(bytes)) {
+    return Promise.resolve(parseWorkbookPackage(bytes))
   }
 
-  return {
-    workbook,
-    assets,
-    themes: parseThemes(entries[THEMES_ENTRY]),
+  if (typeof Worker === 'undefined') {
+    try {
+      return Promise.resolve(parseWorkbookPackage(bytes))
+    } catch {
+      return Promise.resolve(null)
+    }
   }
+
+  return new Promise((resolve) => {
+    unzip(bytes, (error, entries) => {
+      resolve(error ? null : parsePackageEntries(entries))
+    })
+  })
 }
 
 function packageEntries(
@@ -124,34 +148,82 @@ export function createWorkbookPackage(
   return zipSync(packageEntries(workbook, assets, themes), { level: 6 })
 }
 
+export function createWorkbookPackageAsync(
+  workbook: MindMapWorkbook,
+  assets: Record<string, Uint8Array>,
+  themes: MindMapTheme[] = [],
+): Promise<Uint8Array> {
+  const entries = packageEntries(workbook, assets, themes)
+
+  if (typeof Worker === 'undefined') {
+    try {
+      return Promise.resolve(zipSync(entries, { level: 6 }))
+    } catch (error) {
+      return Promise.reject(error)
+    }
+  }
+
+  return new Promise((resolve, reject) => {
+    zip(entries, { level: 6 }, (error, data) => {
+      if (error) reject(error)
+      else resolve(data)
+    })
+  })
+}
+
 export function createRecoveryPackage(
   workbook: MindMapWorkbook,
   assets: Record<string, Uint8Array>,
   recovery: RecoveryMetadata,
   themes: MindMapTheme[] = [],
 ): Uint8Array {
-  return zipSync(
-    {
-      ...packageEntries(workbook, assets, themes),
-      [RECOVERY_ENTRY]: strToU8(JSON.stringify(recovery)),
-    },
-    { level: 6 },
-  )
+  return zipSync(recoveryEntries(workbook, assets, recovery, themes), { level: 6 })
 }
 
-export function parseRecoveryPackage(
-  input: ArrayBuffer | Uint8Array,
-): RecoveryPackage | null {
-  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input)
-  if (!isZip(bytes)) return null
+function recoveryEntries(
+  workbook: MindMapWorkbook,
+  assets: Record<string, Uint8Array>,
+  recovery: RecoveryMetadata,
+  themes: MindMapTheme[],
+): Record<string, Uint8Array> {
+  return {
+    ...packageEntries(workbook, assets, themes),
+    [RECOVERY_ENTRY]: strToU8(JSON.stringify(recovery)),
+  }
+}
 
-  let entries: Record<string, Uint8Array>
-  try {
-    entries = unzipSync(bytes)
-  } catch {
-    return null
+/**
+ * Autosave runs on the main thread after short idle periods. Use the async zip
+ * API so compression can happen off the UI thread, and a low level because
+ * recovery snapshots are temporary data where speed matters more than size.
+ */
+export function createRecoveryPackageAsync(
+  workbook: MindMapWorkbook,
+  assets: Record<string, Uint8Array>,
+  recovery: RecoveryMetadata,
+  themes: MindMapTheme[] = [],
+): Promise<Uint8Array> {
+  const entries = recoveryEntries(workbook, assets, recovery, themes)
+
+  if (typeof Worker === 'undefined') {
+    try {
+      return Promise.resolve(zipSync(entries, { level: 1 }))
+    } catch (error) {
+      return Promise.reject(error)
+    }
   }
 
+  return new Promise((resolve, reject) => {
+    zip(entries, { level: 1 }, (error, data) => {
+      if (error) reject(error)
+      else resolve(data)
+    })
+  })
+}
+
+function parseRecoveryEntries(
+  entries: Record<string, Uint8Array>,
+): RecoveryPackage | null {
   const documentBytes = entries[DOCUMENT_ENTRY]
   const recoveryBytes = entries[RECOVERY_ENTRY]
   if (!documentBytes || !recoveryBytes) return null
@@ -177,6 +249,43 @@ export function parseRecoveryPackage(
     themes: parseThemes(entries[THEMES_ENTRY]),
     recovery,
   }
+}
+
+export function parseRecoveryPackage(
+  input: ArrayBuffer | Uint8Array,
+): RecoveryPackage | null {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input)
+  if (!isZip(bytes)) return null
+
+  let entries: Record<string, Uint8Array>
+  try {
+    entries = unzipSync(bytes)
+  } catch {
+    return null
+  }
+
+  return parseRecoveryEntries(entries)
+}
+
+export function parseRecoveryPackageAsync(
+  input: ArrayBuffer | Uint8Array,
+): Promise<RecoveryPackage | null> {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input)
+  if (!isZip(bytes)) return Promise.resolve(null)
+
+  if (typeof Worker === 'undefined') {
+    try {
+      return Promise.resolve(parseRecoveryPackage(bytes))
+    } catch {
+      return Promise.resolve(null)
+    }
+  }
+
+  return new Promise((resolve) => {
+    unzip(bytes, (error, entries) => {
+      resolve(error ? null : parseRecoveryEntries(entries))
+    })
+  })
 }
 
 export function decodePackageText(text: string): WorkbookPackage | null {

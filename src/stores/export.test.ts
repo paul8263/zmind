@@ -94,7 +94,7 @@ describe('export store', () => {
 
     await exportStore.exportMarkdown()
 
-    expect(mocked.writeExportFile).toHaveBeenCalledWith('C:/maps/export-demo.md', expect.any(Array))
+    expect(mocked.writeExportFile).toHaveBeenCalledWith('C:/maps/export-demo.md', expect.any(Uint8Array))
     expect(writtenText()).toContain('# Root')
     expect(writtenText()).toContain('- Child')
     expect(exportStore.noticeKey).toBeNull()
@@ -122,7 +122,7 @@ describe('export store', () => {
 
     expect(mocked.writeExportFile).toHaveBeenCalledWith(
       'C:/maps/demo-presentation.md',
-      expect.any(Array),
+      expect.any(Uint8Array),
     )
     expect(writtenText()).toContain('# 演示大纲：Root')
     expect(writtenText()).toContain('## 第 2 步 · 第 1 层')
@@ -147,7 +147,7 @@ describe('export store', () => {
 
     expect(mocked.writeExportFile).toHaveBeenCalledWith(
       'C:/maps/export-demo.svg',
-      expect.any(Array),
+      expect.any(Uint8Array),
     )
     expect(writtenText()).toContain('<svg')
     expect(writtenText()).toContain('Root')

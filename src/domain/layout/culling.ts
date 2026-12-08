@@ -21,6 +21,26 @@ export function cullLayout(layout: LayoutResult, viewport: Rect, margin = 0): La
       visibleIds.has(connection.childId) ||
       rectsIntersect(connection.bounds, expanded),
   )
+  const relationships = layout.relationships.filter((relationship) =>
+    rectsIntersect(relationship.bounds, expanded),
+  )
+  const boundaries = layout.boundaries.filter((boundary) =>
+    rectsIntersect(boundary, expanded),
+  )
+  const summaries = layout.summaries.filter((summary) =>
+    rectsIntersect(summary.bounds, expanded),
+  )
+  const guides = layout.guides.filter((guide) =>
+    rectsIntersect(
+      {
+        x: Math.min(guide.x1, guide.x2),
+        y: Math.min(guide.y1, guide.y2),
+        width: Math.abs(guide.x2 - guide.x1),
+        height: Math.abs(guide.y2 - guide.y1),
+      },
+      expanded,
+    ),
+  )
 
-  return { ...layout, nodes, connections }
+  return { ...layout, nodes, connections, relationships, boundaries, summaries, guides }
 }

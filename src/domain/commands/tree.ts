@@ -2,6 +2,7 @@ import {
   findNode,
   findParent,
   isDescendant,
+  isDescendantOfAny,
   topLevelSelection,
   visibleTopicIds,
 } from '@/domain/model/tree'
@@ -106,7 +107,7 @@ export function moveNodes(
 
   const moving = new Set(nodes.map((node) => node.id))
   if (moving.has(newParentId)) return false
-  if (nodes.some((node) => isDescendant(draft.root, node.id, newParentId))) return false
+  if (isDescendantOfAny(draft.root, nodes.map((node) => node.id), newParentId)) return false
 
   const entries = nodes
     .map((node) => {
@@ -187,9 +188,8 @@ export function moveNodesToTarget(
   const nodes = selectedNodesInOrder(draft, nodeIds)
   if (nodes.length === 0) return false
   if (
-    nodes.some(
-      (node) => node.id === targetId || isDescendant(draft.root, node.id, targetId),
-    )
+    nodes.some((node) => node.id === targetId) ||
+    isDescendantOfAny(draft.root, nodes.map((node) => node.id), targetId)
   ) {
     return false
   }

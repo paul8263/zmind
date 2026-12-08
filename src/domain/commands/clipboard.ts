@@ -3,8 +3,17 @@ import { findNode } from '@/domain/model/tree'
 import type { MindMapSheet, TopicNode } from '@/domain/model/types'
 
 function cloneJson<T>(value: T): T {
-  // JSON cloning also works on Vue reactive proxies, which structuredClone rejects.
-  return JSON.parse(JSON.stringify(value)) as T
+  if (Array.isArray(value)) return value.map((item) => cloneJson(item)) as T
+
+  if (value !== null && typeof value === 'object') {
+    const result: Record<string, unknown> = {}
+    for (const [key, item] of Object.entries(value)) {
+      result[key] = cloneJson(item)
+    }
+    return result as T
+  }
+
+  return value
 }
 
 function cloneNode(node: TopicNode, makeId: (() => string) | null, isRoot: boolean): TopicNode {

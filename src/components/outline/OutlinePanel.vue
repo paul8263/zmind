@@ -35,6 +35,11 @@ import {
 import { flattenOutline } from '@/domain/outline/flatten'
 import { resolveOutlineMove, type OutlineMoveAction } from '@/domain/outline/move'
 import { useI18n } from '@/i18n'
+import {
+  focusContextMenuItem,
+  focusFirstContextMenuItem,
+  positionContextMenu,
+} from '@/lib/contextMenu'
 import { useClipboardStore } from '@/stores/clipboard'
 import { useDocumentStore } from '@/stores/document'
 import { useFocusStore } from '@/stores/focus'
@@ -94,8 +99,11 @@ const searchOpen = ref(false)
 const searchQuery = ref('')
 const searchInputRef = ref<HTMLInputElement | null>(null)
 const activeMatchIndex = ref(-1)
+let pendingPointerMove: PointerEvent | null = null
+let pointerMoveFrame: number | null = null
 
 const focusIds = computed(() => (focusStore.active ? focusStore.focusIds : null))
+const selectedIdSet = computed(() => docStore.selectedNodeIdSet)
 const rows = computed(() => {
   const all = flattenOutline(docStore.doc.root, {
     query: searchQuery.value,
@@ -346,10 +354,15 @@ function rowElements() {
 }
 
 function rowAt(clientX: number, clientY: number) {
-  for (const row of rowElements()) {
-    const rect = row.getBoundingClientRect()
+  const element = document.elementFromPoint(clientX, clientY)
+  const row = element?.closest<HTMLElement>('[data-outline-node]')
+  const container = scrollRef.value
+  if (row && container?.contains(row)) return row
+
+  for (const candidate of rowElements()) {
+    const rect = candidate.getBoundingClientRect()
     if (clientX < rect.left || clientX > rect.right) continue
-    if (clientY >= rect.top && clientY <= rect.bottom) return row
+    if (clientY >= rect.top && clientY <= rect.bottom) return candidate
   }
 
   return null
@@ -396,6 +409,11 @@ function resolveHint(nodeId: string, clientX: number, clientY: number) {
 
 function stopDragging() {
   drag.value = null
+  if (pointerMoveFrame !== null) {
+    cancelAnimationFrame(pointerMoveFrame)
+    pointerMoveFrame = null
+  }
+  pendingPointerMove = null
   window.removeEventListener('pointermove', onPointerMove)
   window.removeEventListener('pointerup', onPointerUp)
   window.removeEventListener('keydown', onDragKeyDown)
@@ -415,7 +433,7 @@ function onPointerDown(event: PointerEvent) {
   const selected = docStore.selectedNodeIds
   const topLevel = topLevelSelection(docStore.doc.root, selected)
   const nodeIds = topLevel.includes(nodeId) && topLevel.length > 1 ? topLevel : [nodeId]
-  if (!selected.includes(nodeId) || !topLevel.includes(nodeId)) docStore.select(nodeId)
+  if (!selectedIdSet.value.has(nodeId) || !topLevel.includes(nodeId)) docStore.select(nodeId)
 
   drag.value = {
     nodeId,
@@ -430,7 +448,7 @@ function onPointerDown(event: PointerEvent) {
   window.addEventListener('keydown', onDragKeyDown)
 }
 
-function onPointerMove(event: PointerEvent) {
+function handlePointerMove(event: PointerEvent) {
   const state = drag.value
   if (!state) return
 
@@ -451,7 +469,33 @@ function onPointerMove(event: PointerEvent) {
   state.hint = resolveHint(state.nodeId, event.clientX, event.clientY)
 }
 
+function onPointerMove(event: PointerEvent) {
+  if (!drag.value) return
+
+  pendingPointerMove = event
+  if (pointerMoveFrame !== null) return
+
+  pointerMoveFrame = requestAnimationFrame(() => {
+    pointerMoveFrame = null
+    const next = pendingPointerMove
+    pendingPointerMove = null
+    if (next) handlePointerMove(next)
+  })
+}
+
+function flushPointerMove() {
+  if (pointerMoveFrame !== null) {
+    cancelAnimationFrame(pointerMoveFrame)
+    pointerMoveFrame = null
+  }
+
+  const next = pendingPointerMove
+  pendingPointerMove = null
+  if (next) handlePointerMove(next)
+}
+
 function onPointerUp() {
+  flushPointerMove()
   const state = drag.value
   if (!state) return
 
@@ -492,25 +536,19 @@ function onContextMenu(event: MouseEvent) {
 }
 
 function openContextMenu(nodeId: string, event: MouseEvent) {
-  if (!docStore.selectedNodeIds.includes(nodeId)) docStore.select(nodeId)
+  if (!selectedIdSet.value.has(nodeId)) docStore.select(nodeId)
   contextMenu.value = { nodeId, x: event.clientX, y: event.clientY }
 
   nextTick(() => {
     const element = contextMenuRef.value
     if (!element || !contextMenu.value) return
 
-    const rect = element.getBoundingClientRect()
-    contextMenu.value.x = Math.max(
-      8,
-      Math.min(contextMenu.value.x, window.innerWidth - rect.width - 8),
-    )
-    contextMenu.value.y = Math.max(
-      8,
-      Math.min(contextMenu.value.y, window.innerHeight - rect.height - 8),
-    )
-    element
-      .querySelector<HTMLButtonElement>('[data-outline-context-item]:not(:disabled)')
-      ?.focus({ preventScroll: true })
+    const position = positionContextMenu(element, contextMenu.value.x, contextMenu.value.y)
+    if (position) {
+      contextMenu.value.x = position.x
+      contextMenu.value.y = position.y
+    }
+    focusFirstContextMenuItem(element, '[data-outline-context-item]:not(:disabled)')
   })
 }
 
@@ -526,17 +564,11 @@ function runContextItem(item: ContextMenuItem) {
 }
 
 function focusContextItem(direction: 1 | -1) {
-  const element = contextMenuRef.value
-  if (!element) return
-
-  const items = Array.from(
-    element.querySelectorAll<HTMLButtonElement>('[data-outline-context-item]:not(:disabled)'),
+  focusContextMenuItem(
+    contextMenuRef.value,
+    '[data-outline-context-item]:not(:disabled)',
+    direction,
   )
-  if (items.length === 0) return
-
-  const index = items.indexOf(document.activeElement as HTMLButtonElement)
-  const next = index < 0 ? 0 : (index + direction + items.length) % items.length
-  items[next]?.focus({ preventScroll: true })
 }
 
 function onContextMenuKeyDown(event: KeyboardEvent) {
@@ -726,7 +758,7 @@ onBeforeUnmount(() => {
           <OutlineRow
             v-if="rows[item.index]"
             :row="rows[item.index]"
-            :selected="docStore.selectedNodeIds.includes(rows[item.index].id)"
+            :selected="selectedIdSet.has(rows[item.index].id)"
             :primary="docStore.selectedNodeId === rows[item.index].id"
             :active-match="activeMatchId === rows[item.index].id"
             :dragging="draggingId === rows[item.index].id"
