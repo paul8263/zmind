@@ -1,9 +1,17 @@
 <script setup lang="ts">
 import { Focus, LogOut, X } from '@lucide/vue'
 
+import MarkerIcon from '@/components/markers/MarkerIcon.vue'
 import { Button } from '@/components/ui/button'
 import type { FocusDisplay, FocusMode } from '@/domain/focus/focus'
-import { MARKER_TYPES, PRIORITY_VALUES, PROGRESS_VALUES } from '@/domain/markers/catalog'
+import {
+  MARKER_TYPES,
+  PRIORITY_VALUES,
+  PROGRESS_VALUES,
+  priorityColor,
+} from '@/domain/markers/catalog'
+import { markerLabel } from '@/domain/markers/labels'
+import type { Marker } from '@/domain/model/types'
 import { useI18n } from '@/i18n'
 import { useFocusStore } from '@/stores/focus'
 
@@ -12,6 +20,18 @@ const { t } = useI18n()
 
 const modes: FocusMode[] = ['branch', 'filter']
 const displays: FocusDisplay[] = ['dim', 'hide']
+
+function priorityMarker(value: string): Marker {
+  return { type: 'priority', color: priorityColor(value), value }
+}
+
+function progressMarker(value: string): Marker {
+  return { type: 'progress', value }
+}
+
+function markerTitle(marker: Marker): string {
+  return markerLabel(marker, t)
+}
 
 function activeClass(active: boolean) {
   return active
@@ -126,12 +146,15 @@ function activeClass(active: boolean) {
                 v-for="value in PRIORITY_VALUES"
                 :key="value"
                 type="button"
-                class="rounded border py-0.5 text-[10px] transition-colors"
+                class="flex size-8 items-center justify-center rounded border transition-colors"
                 :class="activeClass(focusStore.priorities.includes(value))"
+                :title="markerTitle(priorityMarker(value))"
+                :aria-label="markerTitle(priorityMarker(value))"
+                :aria-pressed="focusStore.priorities.includes(value)"
                 :data-focus-priority="value"
                 @click="focusStore.togglePriority(value)"
               >
-                {{ value }}
+                <MarkerIcon :marker="priorityMarker(value)" :size="18" />
               </button>
             </div>
           </div>
@@ -145,12 +168,15 @@ function activeClass(active: boolean) {
                 v-for="value in PROGRESS_VALUES"
                 :key="value"
                 type="button"
-                class="rounded border py-0.5 text-[10px] transition-colors"
+                class="flex size-8 items-center justify-center rounded border transition-colors"
                 :class="activeClass(focusStore.progress.includes(value))"
+                :title="markerTitle(progressMarker(value))"
+                :aria-label="markerTitle(progressMarker(value))"
+                :aria-pressed="focusStore.progress.includes(value)"
                 :data-focus-progress="value"
                 @click="focusStore.toggleProgress(value)"
               >
-                {{ value }}%
+                <MarkerIcon :marker="progressMarker(value)" :size="18" />
               </button>
             </div>
           </div>
