@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeft, LayoutGrid, List, Search, X } from '@lucide/vue'
+import { ArrowLeft, LayoutGrid, List, Search } from '@lucide/vue'
 import { computed, nextTick, ref, watch } from 'vue'
 
 import { useNodeNavigation } from '@/composables/useNodeNavigation'
@@ -133,13 +133,14 @@ function onGroupByChange(event: Event) {
       <div class="flex flex-wrap items-center gap-3">
         <button
           type="button"
-          class="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-          :title="t('tasks.backToCanvas')"
-          :aria-label="t('tasks.backToCanvas')"
+          class="flex h-7 shrink-0 items-center gap-1.5 rounded-md px-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          :title="t('tasks.backToCanvasHint')"
+          :aria-label="t('tasks.backToCanvasHint')"
           data-task-back
           @click="uiStore.closeTaskView()"
         >
           <ArrowLeft class="size-4" />
+          <span class="hidden text-xs sm:inline">{{ t('tasks.backToCanvas') }}</span>
         </button>
 
         <div class="min-w-0">
@@ -224,17 +225,6 @@ function onGroupByChange(event: Event) {
           >
             {{ t('tasks.dragHint') }}
           </span>
-
-          <button
-            type="button"
-            class="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-            :title="t('tasks.close')"
-            :aria-label="t('tasks.close')"
-            data-task-close
-            @click="uiStore.closeTaskView()"
-          >
-            <X class="size-4" />
-          </button>
         </div>
       </div>
 

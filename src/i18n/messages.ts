@@ -530,8 +530,8 @@ const zh = {
 
   'tasks.title': '任务',
   'tasks.subtitle': '汇总所有画布中的优先级和进度标记',
-  'tasks.close': '关闭任务视图',
   'tasks.backToCanvas': '返回画布',
+  'tasks.backToCanvasHint': '返回画布（Esc）',
   'tasks.view.list': '列表',
   'tasks.view.board': '看板',
   'tasks.groupBy': '分组',
@@ -1112,8 +1112,8 @@ const en: Record<keyof typeof zh, string> = {
 
   'tasks.title': 'Tasks',
   'tasks.subtitle': 'Priority and progress markers from every canvas',
-  'tasks.close': 'Close task view',
   'tasks.backToCanvas': 'Back to canvas',
+  'tasks.backToCanvasHint': 'Back to canvas (Esc)',
   'tasks.view.list': 'List',
   'tasks.view.board': 'Board',
   'tasks.groupBy': 'Group by',
