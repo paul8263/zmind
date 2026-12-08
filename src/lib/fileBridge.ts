@@ -64,6 +64,10 @@ export function openExportPath(path: string): Promise<void> {
   return invoke<void>('open_export_path', { path })
 }
 
+export function revealExportPath(path: string): Promise<void> {
+  return invoke<void>('reveal_export_path', { path })
+}
+
 export async function readRecovery(): Promise<ArrayBuffer | string | null> {
   const path = await invoke<string>('recovery_path')
   try {

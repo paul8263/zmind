@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { openExportPath } from '@/lib/fileBridge'
+import { openExportPath, revealExportPath } from '@/lib/fileBridge'
 import { useToastStore } from '@/stores/toast'
 
 import ToastHost from './ToastHost.vue'
@@ -11,6 +11,7 @@ vi.mock('@/lib/fileBridge', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/fileBridge')>()),
   isDesktop: () => true,
   openExportPath: vi.fn(),
+  revealExportPath: vi.fn(),
 }))
 
 describe('ToastHost', () => {
@@ -20,6 +21,7 @@ describe('ToastHost', () => {
     pinia = createPinia()
     setActivePinia(pinia)
     vi.mocked(openExportPath).mockResolvedValue(undefined)
+    vi.mocked(revealExportPath).mockResolvedValue(undefined)
   })
 
   afterEach(() => {
@@ -36,7 +38,10 @@ describe('ToastHost', () => {
       kind: 'success',
       titleKey: 'export.toastSuccess',
       detail: 'map.pdf',
-      action: { type: 'open-path', labelKey: 'export.toastOpenFile', path: 'C:/out/map.pdf' },
+      actions: [
+        { type: 'open-path', labelKey: 'export.toastOpenFile', path: 'C:/out/map.pdf' },
+        { type: 'reveal-path', labelKey: 'export.toastShowInFolder', path: 'C:/out/map.pdf' },
+      ],
     })
     await flushPromises()
 
@@ -45,10 +50,13 @@ describe('ToastHost', () => {
     )
     expect(document.body.textContent).toContain('map.pdf')
 
-    document.querySelector<HTMLButtonElement>('[data-toast-action]')?.click()
+    document.querySelector<HTMLButtonElement>('[data-toast-action-type="open-path"]')?.click()
     await flushPromises()
-
     expect(openExportPath).toHaveBeenCalledWith('C:/out/map.pdf')
+
+    document.querySelector<HTMLButtonElement>('[data-toast-action-type="reveal-path"]')?.click()
+    await flushPromises()
+    expect(revealExportPath).toHaveBeenCalledWith('C:/out/map.pdf')
     wrapper.unmount()
   })
 
@@ -60,12 +68,12 @@ describe('ToastHost', () => {
     useToastStore().push({
       kind: 'error',
       titleKey: 'export.errorPng',
-      action: { type: 'export-error', labelKey: 'export.toastDetails' },
+      actions: [{ type: 'export-error', labelKey: 'export.toastDetails' }],
       duration: 0,
     })
     await flushPromises()
 
-    document.querySelector<HTMLButtonElement>('[data-toast-action]')?.click()
+    document.querySelector<HTMLButtonElement>('[data-toast-action-type="export-error"]')?.click()
     await flushPromises()
 
     expect(useToastStore().items).toHaveLength(0)

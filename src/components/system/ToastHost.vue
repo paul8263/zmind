@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { CheckCircle2, Info, X, XCircle } from '@lucide/vue'
 import { useI18n } from '@/i18n'
-import { isDesktop, openExportPath } from '@/lib/fileBridge'
+import { isDesktop, openExportPath, revealExportPath } from '@/lib/fileBridge'
 import { useExportStore } from '@/stores/export'
-import { useToastStore, type Toast } from '@/stores/toast'
+import { useToastStore, type Toast, type ToastAction } from '@/stores/toast'
 
 const toastStore = useToastStore()
 const exportStore = useExportStore()
@@ -21,25 +21,24 @@ function toneFor(toast: Toast): string {
   return 'text-sky-500'
 }
 
-async function runAction(toast: Toast) {
-  const action = toast.action
-  if (!action) return
-
+async function runAction(toast: Toast, action: ToastAction) {
   if (action.type === 'export-error') {
     exportStore.openError()
     toastStore.dismiss(toast.id)
     return
   }
 
-  if (action.type === 'open-path' && action.path) {
+  if ((action.type === 'open-path' || action.type === 'reveal-path') && action.path) {
     if (!isDesktop()) return
 
     try {
-      await openExportPath(action.path)
+      if (action.type === 'open-path') await openExportPath(action.path)
+      else await revealExportPath(action.path)
     } catch (error) {
       toastStore.push({
         kind: 'error',
-        titleKey: 'export.toastOpenFailed',
+        titleKey:
+          action.type === 'reveal-path' ? 'export.toastRevealFailed' : 'export.toastOpenFailed',
         detail: error instanceof Error ? error.message : String(error),
         duration: 0,
       })
@@ -69,17 +68,24 @@ async function runAction(toast: Toast) {
           <p v-if="toast.detail" class="mt-0.5 break-all text-muted-foreground">
             {{ toast.detail }}
           </p>
+          <div
+            v-if="toast.actions?.length"
+            class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1"
+          >
+            <button
+              v-for="action in toast.actions"
+              :key="action.type"
+              type="button"
+              class="rounded px-1 py-0.5 text-[11px] text-sky-600 hover:bg-sky-50 dark:text-sky-300 dark:hover:bg-sky-500/10"
+              :title="action.path"
+              :data-toast-action-type="action.type"
+              data-toast-action
+              @click="runAction(toast, action)"
+            >
+              {{ t(action.labelKey) }}
+            </button>
+          </div>
         </div>
-        <button
-          v-if="toast.action"
-          type="button"
-          class="shrink-0 rounded px-1.5 py-0.5 text-[11px] text-sky-600 hover:bg-sky-50 dark:text-sky-300 dark:hover:bg-sky-500/10"
-          :title="toast.action.path"
-          data-toast-action
-          @click="runAction(toast)"
-        >
-          {{ t(toast.action.labelKey) }}
-        </button>
         <button
           type="button"
           class="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"

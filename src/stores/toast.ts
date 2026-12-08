@@ -3,7 +3,7 @@ import { defineStore } from 'pinia'
 import type { MessageKey } from '@/i18n/messages'
 
 export type ToastKind = 'success' | 'error' | 'info'
-export type ToastActionType = 'open-path' | 'export-error'
+export type ToastActionType = 'open-path' | 'reveal-path' | 'export-error'
 
 export interface ToastAction {
   type: ToastActionType
@@ -16,7 +16,7 @@ export interface ToastInput {
   titleKey: MessageKey | string
   params?: Record<string, string | number>
   detail?: string
-  action?: ToastAction
+  actions?: ToastAction[]
   duration?: number
 }
 

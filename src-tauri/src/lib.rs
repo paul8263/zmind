@@ -267,6 +267,11 @@ fn open_export_path(path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn reveal_export_path(path: String) -> Result<(), String> {
+    tauri_plugin_opener::reveal_item_in_dir(&path).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 async fn export_svg_pdf(svg: String, path: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let pdf = svg_to_pdf(&svg)?;
@@ -419,6 +424,7 @@ pub fn run() {
             write_export,
             export_svg_pdf,
             open_export_path,
+            reveal_export_path,
             read_recovery,
             recovery_path,
             write_recovery,

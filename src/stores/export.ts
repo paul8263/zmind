@@ -410,7 +410,10 @@ export const useExportStore = defineStore('export', {
         kind: 'success',
         titleKey: 'export.toastSuccess',
         detail: name,
-        action: { type: 'open-path', labelKey: 'export.toastOpenFile', path },
+        actions: [
+          { type: 'open-path', labelKey: 'export.toastOpenFile', path },
+          { type: 'reveal-path', labelKey: 'export.toastShowInFolder', path },
+        ],
       })
     },
     notifyExportError(key: MessageKey, error?: unknown) {
@@ -420,7 +423,7 @@ export const useExportStore = defineStore('export', {
         kind: 'error',
         titleKey: key,
         detail: this.errorDetail,
-        action: { type: 'export-error', labelKey: 'export.toastDetails' },
+        actions: [{ type: 'export-error', labelKey: 'export.toastDetails' }],
         duration: 0,
       })
     },

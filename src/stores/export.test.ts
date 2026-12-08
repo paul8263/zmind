@@ -102,7 +102,10 @@ describe('export store', () => {
       kind: 'success',
       titleKey: 'export.toastSuccess',
       detail: 'export-demo.md',
-      action: { type: 'open-path', path: 'C:/maps/export-demo.md' },
+      actions: [
+        { type: 'open-path', path: 'C:/maps/export-demo.md' },
+        { type: 'reveal-path', path: 'C:/maps/export-demo.md' },
+      ],
     })
     expect(exportStore.exporting).toBe(false)
   })
@@ -127,7 +130,10 @@ describe('export store', () => {
     expect(lastToast()).toMatchObject({
       kind: 'success',
       detail: 'demo-presentation.md',
-      action: { type: 'open-path', path: 'C:/maps/demo-presentation.md' },
+      actions: [
+        { type: 'open-path', path: 'C:/maps/demo-presentation.md' },
+        { type: 'reveal-path', path: 'C:/maps/demo-presentation.md' },
+      ],
     })
   })
 
@@ -237,7 +243,10 @@ describe('export store', () => {
     expect(lastToast()).toMatchObject({
       kind: 'success',
       detail: 'map.pdf',
-      action: { type: 'open-path', path: 'C:/out/map.pdf' },
+      actions: [
+        { type: 'open-path', path: 'C:/out/map.pdf' },
+        { type: 'reveal-path', path: 'C:/out/map.pdf' },
+      ],
     })
   })
 })
