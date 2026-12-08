@@ -229,7 +229,7 @@ watch(
       </div>
 
       <div
-        v-if="exportStore.hasError"
+        v-if="exportStore.hasError && exportStore.errorOpen"
         class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-6 backdrop-blur-[2px]"
         data-export-error
         @pointerdown.stop

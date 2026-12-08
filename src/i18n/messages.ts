@@ -86,6 +86,10 @@ const zh = {
   'file.savedAt': '已保存到 {path}',
 
   'export.title': '导出',
+  'export.toastSuccess': '导出成功',
+  'export.toastOpenFile': '打开文件',
+  'export.toastDetails': '详情',
+  'export.toastOpenFailed': '无法打开文件',
   'export.theme': '主题',
   'export.themeCurrent': '跟随当前',
   'export.themeLight': '浅色',
@@ -659,6 +663,10 @@ const en: Record<keyof typeof zh, string> = {
   'file.savedAt': 'Saved to {path}',
 
   'export.title': 'Export',
+  'export.toastSuccess': 'Export complete',
+  'export.toastOpenFile': 'Open file',
+  'export.toastDetails': 'Details',
+  'export.toastOpenFailed': 'Could not open file',
   'export.theme': 'Theme',
   'export.themeCurrent': 'Current',
   'export.themeLight': 'Light',

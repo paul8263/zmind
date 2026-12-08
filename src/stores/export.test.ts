@@ -10,6 +10,7 @@ import { useDocumentStore } from './document'
 import { useExportStore } from './export'
 import { useFileStore } from './file'
 import { useFocusStore } from './focus'
+import { useToastStore } from './toast'
 import { useUiStore } from './ui'
 
 vi.mock('@/lib/fileBridge', () => ({
@@ -51,6 +52,11 @@ function makeDocument() {
   return doc
 }
 
+function lastToast() {
+  const items = useToastStore().items
+  return items[items.length - 1]
+}
+
 function writtenText(): string {
   const bytes = mocked.writeExportFile.mock.calls[0][1]
   return new TextDecoder().decode(new Uint8Array(bytes))
@@ -76,6 +82,7 @@ describe('export store', () => {
 
   afterEach(() => {
     useExportStore().clearNotice()
+    useToastStore().clear()
     useFileStore().stopTracking()
   })
 
@@ -90,7 +97,13 @@ describe('export store', () => {
     expect(mocked.writeExportFile).toHaveBeenCalledWith('C:/maps/export-demo.md', expect.any(Array))
     expect(writtenText()).toContain('# Root')
     expect(writtenText()).toContain('- Child')
-    expect(exportStore.noticeKey).toBe('export.savedTo')
+    expect(exportStore.noticeKey).toBeNull()
+    expect(lastToast()).toMatchObject({
+      kind: 'success',
+      titleKey: 'export.toastSuccess',
+      detail: 'export-demo.md',
+      action: { type: 'open-path', path: 'C:/maps/export-demo.md' },
+    })
     expect(exportStore.exporting).toBe(false)
   })
 
@@ -111,7 +124,11 @@ describe('export store', () => {
     expect(writtenText()).toContain('# 演示大纲：Root')
     expect(writtenText()).toContain('## 第 2 步 · 第 1 层')
     expect(writtenText()).toContain('  - Child')
-    expect(exportStore.noticeKey).toBe('export.savedTo')
+    expect(lastToast()).toMatchObject({
+      kind: 'success',
+      detail: 'demo-presentation.md',
+      action: { type: 'open-path', path: 'C:/maps/demo-presentation.md' },
+    })
   })
 
   it('exports SVG content', async () => {
@@ -217,6 +234,10 @@ describe('export store', () => {
     const [path, svg] = mocked.exportSvgPdf.mock.calls[0]
     expect(path).toBe('C:/out/map.pdf')
     expect(svg).toContain('<svg')
-    expect(exportStore.noticeKey).toBe('export.savedTo')
+    expect(lastToast()).toMatchObject({
+      kind: 'success',
+      detail: 'map.pdf',
+      action: { type: 'open-path', path: 'C:/out/map.pdf' },
+    })
   })
 })

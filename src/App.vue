@@ -34,6 +34,7 @@ import PresentationHud from '@/components/presentation/PresentationHud.vue'
 import SheetBar from '@/components/sheets/SheetBar.vue'
 import AppErrorOverlay from '@/components/system/AppErrorOverlay.vue'
 import ImagePreviewDialog from '@/components/system/ImagePreviewDialog.vue'
+import ToastHost from '@/components/system/ToastHost.vue'
 import TaskView from '@/components/tasks/TaskView.vue'
 import { Button } from '@/components/ui/button'
 import { useNodeClipboard } from '@/composables/useNodeClipboard'
@@ -786,6 +787,7 @@ onBeforeUnmount(() => {
     <OnboardingDialog />
     <AboutDialog />
     <ImagePreviewDialog />
+    <ToastHost />
     <AppErrorOverlay />
   </div>
 </template>

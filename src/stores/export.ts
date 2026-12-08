@@ -29,6 +29,7 @@ import { useFileStore } from './file'
 import { useFocusStore } from './focus'
 import { usePresentationStore } from './presentation'
 import { useThemeStore } from './theme'
+import { useToastStore } from './toast'
 import { useUiStore } from './ui'
 
 let noticeTimer: ReturnType<typeof setTimeout> | undefined
@@ -65,6 +66,7 @@ export const useExportStore = defineStore('export', {
     progressKey: 'export.generating' as MessageKey,
     errorKey: null as MessageKey | null,
     errorDetail: '',
+    errorOpen: false,
     noticeKey: null as MessageKey | null,
     noticeDetail: '',
     themeMode: 'current' as ExportThemeMode,
@@ -141,7 +143,7 @@ export const useExportStore = defineStore('export', {
     },
     async exportPng(scale: 1 | 2 | 3) {
       if (!isDesktop()) {
-        this.setError('export.errorDesktopOnly')
+        this.notifyExportError('export.errorDesktopOnly')
         return
       }
 
@@ -167,12 +169,12 @@ export const useExportStore = defineStore('export', {
         const bytes = new Uint8Array(await blob.arrayBuffer())
         await writeExportFile(finalPath, Array.from(bytes))
         this.progress = 100
-        this.setNotice('export.savedTo', finalPath)
+        this.notifyExportSuccess(finalPath)
       } catch (error) {
         if (error instanceof ExportTooLargeError) {
-          this.setError('export.errorTooLarge')
+          this.notifyExportError('export.errorTooLarge')
         } else {
-          this.setError('export.errorPng', error)
+          this.notifyExportError('export.errorPng', error)
         }
       } finally {
         this.exporting = false
@@ -181,7 +183,7 @@ export const useExportStore = defineStore('export', {
     },
     async exportSvg() {
       if (!isDesktop()) {
-        this.setError('export.errorDesktopOnly')
+        this.notifyExportError('export.errorDesktopOnly')
         return
       }
 
@@ -203,9 +205,9 @@ export const useExportStore = defineStore('export', {
         const bytes = new TextEncoder().encode(rendered.svg)
         await writeExportFile(finalPath, Array.from(bytes))
         this.progress = 100
-        this.setNotice('export.savedTo', finalPath)
+        this.notifyExportSuccess(finalPath)
       } catch (error) {
-        this.setError('export.errorSvg', error)
+        this.notifyExportError('export.errorSvg', error)
       } finally {
         this.exporting = false
         this.progress = 0
@@ -213,7 +215,7 @@ export const useExportStore = defineStore('export', {
     },
     async exportMarkdown() {
       if (!isDesktop()) {
-        this.setError('export.errorDesktopOnly')
+        this.notifyExportError('export.errorDesktopOnly')
         return
       }
 
@@ -236,9 +238,9 @@ export const useExportStore = defineStore('export', {
         const bytes = new TextEncoder().encode(markdown)
         await writeExportFile(finalPath, Array.from(bytes))
         this.progress = 100
-        this.setNotice('export.savedTo', finalPath)
+        this.notifyExportSuccess(finalPath)
       } catch (error) {
-        this.setError('export.errorMarkdown', error)
+        this.notifyExportError('export.errorMarkdown', error)
       } finally {
         this.exporting = false
         this.progress = 0
@@ -246,7 +248,7 @@ export const useExportStore = defineStore('export', {
     },
     async exportPresentationOutline(steps?: PresentationStep[]) {
       if (!isDesktop()) {
-        this.setError('export.errorDesktopOnly')
+        this.notifyExportError('export.errorDesktopOnly')
         return
       }
 
@@ -289,9 +291,9 @@ export const useExportStore = defineStore('export', {
         const bytes = new TextEncoder().encode(markdown)
         await writeExportFile(finalPath, Array.from(bytes))
         this.progress = 100
-        this.setNotice('export.savedTo', finalPath)
+        this.notifyExportSuccess(finalPath)
       } catch (error) {
-        this.setError('export.errorMarkdown', error)
+        this.notifyExportError('export.errorMarkdown', error)
       } finally {
         this.exporting = false
         this.progress = 0
@@ -321,7 +323,7 @@ export const useExportStore = defineStore('export', {
         if (desktop && path) {
           await exportSvgPdf(path, rendered.svg)
           this.progress = 100
-          this.setNotice('export.savedTo', path)
+          this.notifyExportSuccess(path)
         } else {
           const root = document.createElement('div')
           root.className = 'export-print-root'
@@ -340,7 +342,7 @@ export const useExportStore = defineStore('export', {
           setTimeout(cleanup, 60000)
         }
       } catch (error) {
-        this.setError('export.errorPdf', error)
+        this.notifyExportError('export.errorPdf', error)
       } finally {
         this.exporting = false
         this.progress = 0
@@ -402,6 +404,26 @@ export const useExportStore = defineStore('export', {
         noticeTimer = undefined
       }, 4000)
     },
+    notifyExportSuccess(path: string) {
+      const name = path.split(/[\\/]/).pop() ?? path
+      useToastStore().push({
+        kind: 'success',
+        titleKey: 'export.toastSuccess',
+        detail: name,
+        action: { type: 'open-path', labelKey: 'export.toastOpenFile', path },
+      })
+    },
+    notifyExportError(key: MessageKey, error?: unknown) {
+      this.setError(key, error)
+      this.errorOpen = false
+      useToastStore().push({
+        kind: 'error',
+        titleKey: key,
+        detail: this.errorDetail,
+        action: { type: 'export-error', labelKey: 'export.toastDetails' },
+        duration: 0,
+      })
+    },
     clearNotice() {
       clearNoticeTimer()
       this.noticeKey = null
@@ -409,6 +431,7 @@ export const useExportStore = defineStore('export', {
     },
     setError(key: MessageKey, error?: unknown) {
       this.errorKey = key
+      this.errorOpen = true
       this.errorDetail =
         error instanceof Error
           ? error.message
@@ -418,9 +441,13 @@ export const useExportStore = defineStore('export', {
               ? String(error)
               : ''
     },
+    openError() {
+      if (this.errorKey) this.errorOpen = true
+    },
     clearError() {
       this.errorKey = null
       this.errorDetail = ''
+      this.errorOpen = false
     },
   },
 })

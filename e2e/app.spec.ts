@@ -756,6 +756,20 @@ test('configures export theme, background and scope', async ({ page }) => {
   await page.mouse.click(5, 5)
 })
 
+test('shows export errors as toasts with details', async ({ page }) => {
+  await page.locator('[data-export-toggle]').click()
+  await page.locator('[data-export-markdown]').click()
+
+  const toast = page.locator('[data-toast-kind="error"]')
+  await expect(toast).toBeVisible()
+  await expect(toast).toContainText('导出功能仅在桌面应用中可用')
+
+  await toast.locator('[data-toast-action]').click()
+  await expect(page.locator('[data-export-error]')).toBeVisible()
+  await page.locator('[data-close-export-error]').click()
+  await expect(page.locator('[data-export-error]')).toHaveCount(0)
+})
+
 test('previews the drop position and reflows nodes while dragging', async ({ page }) => {
   const nodes = page.locator('[data-node-id][data-depth="2"]')
   const source = nodes.nth(0)
