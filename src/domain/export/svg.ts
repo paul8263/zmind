@@ -1,4 +1,5 @@
 import { layoutDocument } from '@/domain/layout/logical'
+import type { Rect } from '@/domain/layout/logical'
 import { borderMetrics } from '@/domain/layout/border'
 import {
   IMAGE_GAP,
@@ -17,6 +18,11 @@ export interface SvgExportOptions {
   padding?: number
   untitledTitle?: string
   resolveImage?: (src: string) => string
+  background?: 'theme' | 'transparent'
+  scope?: {
+    nodeIds: ReadonlySet<string>
+    bounds: Rect
+  }
 }
 
 export interface RenderedSvg {
@@ -63,10 +69,50 @@ export function renderDocumentSvg(
   const padding = options.padding ?? 48
   const untitledTitle = options.untitledTitle ?? 'Untitled'
   const layout = layoutDocument(doc, theme)
-  const width = Math.max(1, Math.ceil(layout.bounds.width + padding * 2))
-  const height = Math.max(1, Math.ceil(layout.bounds.height + padding * 2))
+  const scopeIds = options.scope?.nodeIds ?? null
+  const bounds = options.scope?.bounds ?? layout.bounds
+  const layoutNodes = scopeIds ? layout.nodes.filter((node) => scopeIds.has(node.id)) : layout.nodes
+  const layoutConnections = scopeIds
+    ? layout.connections.filter(
+        (connection) => scopeIds.has(connection.parentId) && scopeIds.has(connection.childId),
+      )
+    : layout.connections
+  const layoutRelationships = scopeIds
+    ? layout.relationships.filter((relationship) => {
+        const source = doc.relationships.find((item) => item.id === relationship.id)
+        return Boolean(source && scopeIds.has(source.fromId) && scopeIds.has(source.toId))
+      })
+    : layout.relationships
+  const layoutBoundaries = scopeIds
+    ? layout.boundaries.filter((boundary) => {
+        const source = doc.boundaries.find((item) => item.id === boundary.id)
+        return Boolean(source && source.nodeIds.every((id) => scopeIds.has(id)))
+      })
+    : layout.boundaries
+  const layoutSummaries = scopeIds
+    ? layout.summaries.filter((summary) => {
+        const source = doc.summaries.find((item) => item.id === summary.id)
+        return Boolean(source && source.nodeIds.every((id) => scopeIds.has(id)))
+      })
+    : layout.summaries
+  const layoutGuides = scopeIds
+    ? layout.guides.filter((guide) => {
+        const minX = Math.min(guide.x1, guide.x2)
+        const maxX = Math.max(guide.x1, guide.x2)
+        const minY = Math.min(guide.y1, guide.y2)
+        const maxY = Math.max(guide.y1, guide.y2)
+        return (
+          minX <= bounds.x + bounds.width &&
+          maxX >= bounds.x &&
+          minY <= bounds.y + bounds.height &&
+          maxY >= bounds.y
+        )
+      })
+    : layout.guides
+  const width = Math.max(1, Math.ceil(bounds.width + padding * 2))
+  const height = Math.max(1, Math.ceil(bounds.height + padding * 2))
 
-  const connections = layout.connections
+  const connections = layoutConnections
     .map((connection) => {
       const dash = connection.dasharray
         ? ` stroke-dasharray="${escapeXml(connection.dasharray)}"`
@@ -75,7 +121,7 @@ export function renderDocumentSvg(
     })
     .join('')
 
-  const nodes = layout.nodes
+  const nodes = layoutNodes
     .map((node) => {
       const style = resolveNodeStyle(node.depth, node.branchColor, node.node.style, theme)
       const borders = borderMetrics(style.shape, style.borderWidth)
@@ -172,7 +218,7 @@ export function renderDocumentSvg(
     })
     .join('')
 
-  const boundaries = layout.boundaries
+  const boundaries = layoutBoundaries
     .map(
       (boundary) =>
         `<g data-boundary-id="${escapeXml(boundary.id)}"><rect x="${number(boundary.x)}" y="${number(boundary.y)}" width="${number(boundary.width)}" height="${number(boundary.height)}" rx="10" fill="${escapeXml(boundary.color)}" fill-opacity="0.06" stroke="${escapeXml(boundary.color)}" stroke-width="1.5" stroke-dasharray="6 4"/>${
@@ -183,14 +229,14 @@ export function renderDocumentSvg(
     )
     .join('')
 
-  const guides = layout.guides
+  const guides = layoutGuides
     .map((guide) => {
       const dash = guide.dasharray ? ` stroke-dasharray="${escapeXml(guide.dasharray)}"` : ''
       return `<line x1="${number(guide.x1)}" y1="${number(guide.y1)}" x2="${number(guide.x2)}" y2="${number(guide.y2)}" stroke="${escapeXml(guide.color)}" stroke-width="${number(guide.width)}"${dash} stroke-linecap="round"/>`
     })
     .join('')
 
-  const relationshipMarkers = layout.relationships
+  const relationshipMarkers = layoutRelationships
     .map((relationship) => {
       const id = escapeXml(relationship.id)
       const color = escapeXml(relationship.color)
@@ -198,7 +244,7 @@ export function renderDocumentSvg(
     })
     .join('')
 
-  const relationships = layout.relationships
+  const relationships = layoutRelationships
     .map((relationship) => {
       const end = `zmind-arrow-end-${escapeXml(relationship.id)}`
       const start = `zmind-arrow-start-${escapeXml(relationship.id)}`
@@ -217,14 +263,19 @@ export function renderDocumentSvg(
     })
     .join('')
 
-  const summaries = layout.summaries
+  const summaries = layoutSummaries
     .map((summary) => {
       const text = escapeXml(summary.title)
       return `<g data-summary-id="${escapeXml(summary.id)}"><path d="${escapeXml(summary.path)}" fill="none" stroke="${escapeXml(summary.color)}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><rect x="${number(summary.x)}" y="${number(summary.y)}" width="${number(summary.width)}" height="${number(summary.height)}" rx="8" fill="${escapeXml(theme.nodeFill)}" stroke="${escapeXml(summary.color)}" stroke-width="2"/><text x="${number(summary.x + summary.width / 2)}" y="${number(summary.y + summary.height / 2)}" fill="${escapeXml(theme.nodeText)}" font-family="${escapeXml(FONT_FAMILY)}" font-size="13" text-anchor="middle" dominant-baseline="central">${text}</text></g>`
     })
     .join('')
 
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img"><defs>${relationshipMarkers}</defs><rect width="100%" height="100%" fill="${escapeXml(theme.canvasBg)}"/><g transform="translate(${number(padding - layout.bounds.x)} ${number(padding - layout.bounds.y)})">${boundaries}${guides}${connections}${summaries}${nodes}${relationships}</g></svg>`
+  const background =
+    options.background === 'transparent'
+      ? ''
+      : `<rect width="100%" height="100%" fill="${escapeXml(theme.canvasBg)}"/>`
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img"><defs>${relationshipMarkers}</defs>${background}<g transform="translate(${number(padding - bounds.x)} ${number(padding - bounds.y)})">${boundaries}${guides}${connections}${summaries}${nodes}${relationships}</g></svg>`
 
   return { svg, width, height }
 }

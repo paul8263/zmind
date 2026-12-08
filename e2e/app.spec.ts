@@ -707,7 +707,7 @@ test('offers focused export and exits focus when switching sheets', async ({ pag
 
   await page.mouse.click(5, 5)
   await page.locator('[data-export-toggle]').click()
-  await expect(page.locator('[data-export-focus-only]')).toBeVisible()
+  await expect(page.locator('[data-export-scope="focus"]')).toBeEnabled()
   await page.mouse.click(5, 5)
 
   await page.locator('[data-sheet-add]').click()
@@ -733,6 +733,27 @@ test('keeps focus active when closing the panel and exits from the status bar', 
   await page.locator('[data-focus-status-exit]').click()
   await expect(page.locator('[data-focus-toggle]')).toHaveAttribute('aria-pressed', 'false')
   await expect(page.locator('[data-focus-status]')).toHaveCount(0)
+})
+
+test('configures export theme, background and scope', async ({ page }) => {
+  await page.locator('[data-node-id][data-depth="1"]').first().click()
+  await page.locator('[data-export-toggle]').click()
+
+  const menu = page.locator('[data-export-menu]')
+  await expect(menu.locator('[data-export-theme="light"]')).toBeVisible()
+  await expect(menu.locator('[data-export-transparent]')).toBeVisible()
+  await expect(menu.locator('[data-export-scope="document"]')).toHaveClass(/bg-sky-100/)
+
+  await menu.locator('[data-export-theme="dark"]').click()
+  await expect(menu.locator('[data-export-theme="dark"]')).toHaveClass(/bg-sky-100/)
+
+  await menu.locator('[data-export-transparent]').check()
+  await expect(menu.locator('[data-export-transparent]')).toBeChecked()
+
+  await menu.locator('[data-export-scope="branch"]').click()
+  await expect(menu.locator('[data-export-scope="branch"]')).toHaveClass(/bg-sky-100/)
+
+  await page.mouse.click(5, 5)
 })
 
 test('previews the drop position and reflows nodes while dragging', async ({ page }) => {

@@ -3,9 +3,11 @@
 import { describe, expect, it } from 'vitest'
 
 import { createBlankSheet, createTopic } from '@/domain/model/document'
+import { layoutDocument } from '@/domain/layout/logical'
 import { resolveTheme } from '@/domain/theme'
 
 import { documentToMarkdown } from './markdown'
+import { collectSubtreeIds, scopeBounds } from './scope'
 import { renderDocumentSvg } from './svg'
 
 function makeDocument() {
@@ -54,6 +56,36 @@ describe('SVG export', () => {
 
     expect(rendered.svg).toContain('1 Child')
     expect(rendered.svg).toContain('1.1 Grandchild')
+  })
+
+  it('can omit the background for transparent exports', () => {
+    const rendered = renderDocumentSvg(makeDocument(), resolveTheme('classic'), {
+      background: 'transparent',
+    })
+
+    expect(rendered.svg).not.toContain('width="100%" height="100%"')
+  })
+
+  it('renders only the selected branch when a scope is provided', () => {
+    const doc = createBlankSheet('Scope')
+    const first = createTopic('First branch')
+    const second = createTopic('Second branch')
+    first.children.push(createTopic('First child'))
+    second.children.push(createTopic('Second child'))
+    doc.root.children.push(first, second)
+
+    const ids = collectSubtreeIds(doc.root, first.id)!
+    const layout = layoutDocument(doc, resolveTheme('classic'))
+    const bounds = scopeBounds(layout, ids)!
+
+    const rendered = renderDocumentSvg(doc, resolveTheme('classic'), {
+      scope: { nodeIds: ids, bounds },
+    })
+
+    expect(rendered.svg).toContain('First branch')
+    expect(rendered.svg).toContain('First child')
+    expect(rendered.svg).not.toContain('Second branch')
+    expect(rendered.width).toBeLessThan(renderDocumentSvg(doc, resolveTheme('classic')).width)
   })
 
   it('uses the theme background and node colors', () => {

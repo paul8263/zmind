@@ -1,8 +1,11 @@
 import { defineStore } from 'pinia'
 
 import { documentToMarkdown } from '@/domain/export/markdown'
+import { resolveExportTheme, type ExportScope, type ExportThemeMode } from '@/domain/export/options'
 import { ExportTooLargeError, svgToPngBlob } from '@/domain/export/raster'
+import { buildBranchSheet, collectSubtreeIds, scopeBounds } from '@/domain/export/scope'
 import { renderDocumentSvg } from '@/domain/export/svg'
+import { layoutDocument, type Rect } from '@/domain/layout/logical'
 import { parseMarkdown } from '@/domain/import/markdown'
 import { parseOpml } from '@/domain/import/opml'
 import { markerLabel } from '@/domain/markers/labels'
@@ -12,6 +15,7 @@ import type { PresentationStep } from '@/domain/presentation/script'
 import { translate } from '@/i18n'
 import type { MessageKey } from '@/i18n/messages'
 import {
+  exportSvgPdf,
   isDesktop,
   openFileDialog,
   readImportFile,
@@ -63,25 +67,53 @@ export const useExportStore = defineStore('export', {
     errorDetail: '',
     noticeKey: null as MessageKey | null,
     noticeDetail: '',
-    focusOnly: true,
+    themeMode: 'current' as ExportThemeMode,
+    transparent: false,
+    scope: 'document' as ExportScope,
   }),
   getters: {
     hasError: (state) => Boolean(state.errorKey),
     hasNotice: (state) => Boolean(state.noticeKey),
   },
   actions: {
+    effectiveScope(): ExportScope {
+      if (this.scope === 'focus' && !useFocusStore().active) return 'document'
+      if (this.scope === 'branch' && !useDocumentStore().selectedNodeId) return 'document'
+      return this.scope
+    },
     sheetForExport() {
-      const focusStore = useFocusStore()
-      return focusStore.active && this.focusOnly
-        ? focusStore.exportSheet
-        : useDocumentStore().doc
+      const docStore = useDocumentStore()
+      const scope = this.effectiveScope()
+      if (scope === 'focus') return useFocusStore().exportSheet
+      if (scope === 'branch' && docStore.selectedNodeId) {
+        return buildBranchSheet(docStore.doc, docStore.selectedNodeId) ?? docStore.doc
+      }
+      return docStore.doc
     },
     renderCurrentSvg() {
+      const docStore = useDocumentStore()
       const themeStore = useThemeStore()
-      const sheet = this.sheetForExport()
-      return renderDocumentSvg(sheet, themeStore.byId(sheet.themeId), {
+      const theme = resolveExportTheme(themeStore.byId(docStore.doc.themeId), this.themeMode)
+      const scope = this.effectiveScope()
+      let sheet = docStore.doc
+      let svgScope: { nodeIds: ReadonlySet<string>; bounds: Rect } | undefined
+
+      if (scope === 'focus') {
+        sheet = useFocusStore().exportSheet
+      } else if (scope === 'branch' && docStore.selectedNodeId) {
+        const nodeIds = collectSubtreeIds(docStore.doc.root, docStore.selectedNodeId)
+        if (nodeIds) {
+          const layout = layoutDocument(docStore.doc, theme)
+          const bounds = scopeBounds(layout, nodeIds)
+          if (bounds) svgScope = { nodeIds, bounds }
+        }
+      }
+
+      return renderDocumentSvg(sheet, theme, {
         untitledTitle: translate(useUiStore().locale, 'topic.untitled'),
         resolveImage: (src) => useAssetStore().dataUrl(src),
+        background: this.transparent ? 'transparent' : 'theme',
+        scope: svgScope ?? undefined,
       })
     },
     async choosePath(
@@ -92,11 +124,14 @@ export const useExportStore = defineStore('export', {
     ): Promise<string | null> {
       const locale = useUiStore().locale
       const format = translate(locale, formatKey)
-      const focusSuffix =
-        useFocusStore().active && this.focusOnly
+      const scope = this.effectiveScope()
+      const scopeSuffix =
+        scope === 'focus'
           ? `-${translate(locale, 'focus.suffix')}`
-          : ''
-      const defaultSuffix = suffix ?? focusSuffix
+          : scope === 'branch'
+            ? `-${translate(locale, 'export.branchSuffix')}`
+            : ''
+      const defaultSuffix = suffix ?? scopeSuffix
       return saveFileDialog({
         title: translate(locale, 'export.saveTitle', { format }),
         filterName: translate(locale, filterKey),
@@ -241,10 +276,8 @@ export const useExportStore = defineStore('export', {
           labels: {
             title: (title) => translate(locale, 'presentation.outlineTitle', { title }),
             meta: (count) => translate(locale, 'presentation.outlineMeta', { count }),
-            step: (index, depth) =>
-              translate(locale, 'presentation.outlineStep', { index, depth }),
-            stepRoot: (index) =>
-              translate(locale, 'presentation.outlineStepRoot', { index }),
+            step: (index, depth) => translate(locale, 'presentation.outlineStep', { index, depth }),
+            stepRoot: (index) => translate(locale, 'presentation.outlineStepRoot', { index }),
             expand: (title) => translate(locale, 'presentation.outlineExpand', { title }),
             focus: (title) => translate(locale, 'presentation.outlineFocus', { title }),
             path: (path) => translate(locale, 'presentation.outlinePath', { path }),
@@ -265,6 +298,15 @@ export const useExportStore = defineStore('export', {
       }
     },
     async exportPdf() {
+      const desktop = isDesktop()
+      let path: string | null = null
+
+      if (desktop) {
+        path = await this.choosePath('export.pdf', 'pdf', 'export.filterPdf')
+        if (!path) return
+        path = ensureExtension(path, 'pdf')
+      }
+
       this.exporting = true
       this.progress = 10
       this.progressKey = 'export.generating'
@@ -273,24 +315,30 @@ export const useExportStore = defineStore('export', {
       try {
         const rendered = this.renderCurrentSvg()
         this.progress = 50
-        this.progressKey = 'export.printing'
+        this.progressKey = desktop ? 'export.generating' : 'export.printing'
         await yieldToUi()
 
-        const root = document.createElement('div')
-        root.className = 'export-print-root'
-        root.innerHTML = rendered.svg
-        document.body.appendChild(root)
+        if (desktop && path) {
+          await exportSvgPdf(path, rendered.svg)
+          this.progress = 100
+          this.setNotice('export.savedTo', path)
+        } else {
+          const root = document.createElement('div')
+          root.className = 'export-print-root'
+          root.innerHTML = rendered.svg
+          document.body.appendChild(root)
 
-        const cleanup = () => {
-          root.remove()
-          window.removeEventListener('afterprint', cleanup)
+          const cleanup = () => {
+            root.remove()
+            window.removeEventListener('afterprint', cleanup)
+          }
+          window.addEventListener('afterprint', cleanup, { once: true })
+          await yieldToUi()
+          window.print()
+          this.progress = 100
+          this.setNotice('export.pdfHint')
+          setTimeout(cleanup, 60000)
         }
-        window.addEventListener('afterprint', cleanup, { once: true })
-        await yieldToUi()
-        window.print()
-        this.progress = 100
-        this.setNotice('export.pdfHint')
-        setTimeout(cleanup, 60000)
       } catch (error) {
         this.setError('export.errorPdf', error)
       } finally {

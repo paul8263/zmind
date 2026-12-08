@@ -20,6 +20,7 @@ vi.mock('@/lib/fileBridge', () => ({
   writeDocumentFile: vi.fn(),
   readImportFile: vi.fn(),
   writeExportFile: vi.fn(),
+  exportSvgPdf: vi.fn(),
   readRecovery: vi.fn(),
   writeRecovery: vi.fn(),
   clearRecovery: vi.fn(),
@@ -36,6 +37,7 @@ const mocked = {
   writeDocumentFile: vi.mocked(bridge.writeDocumentFile),
   readImportFile: vi.mocked(bridge.readImportFile),
   writeExportFile: vi.mocked(bridge.writeExportFile),
+  exportSvgPdf: vi.mocked(bridge.exportSvgPdf),
   readRecovery: vi.mocked(bridge.readRecovery),
   writeRecovery: vi.mocked(bridge.writeRecovery),
   clearRecovery: vi.mocked(bridge.clearRecovery),
@@ -65,6 +67,7 @@ describe('export store', () => {
     mocked.writeDocumentFile.mockResolvedValue(undefined)
     mocked.readImportFile.mockResolvedValue('')
     mocked.writeExportFile.mockResolvedValue(undefined)
+    mocked.exportSvgPdf.mockResolvedValue(undefined)
     mocked.readRecovery.mockResolvedValue(null)
     mocked.writeRecovery.mockResolvedValue(undefined)
     mocked.clearRecovery.mockResolvedValue(undefined)
@@ -111,7 +114,8 @@ describe('export store', () => {
     expect(exportStore.noticeKey).toBe('export.savedTo')
   })
 
-  it('exports SVG content', async () => {    const fileStore = useFileStore()
+  it('exports SVG content', async () => {
+    const fileStore = useFileStore()
     const exportStore = useExportStore()
     fileStore.loadWorkbook(createWorkbookFromSheet(makeDocument()), 'C:/maps/demo.zmind')
     mocked.saveFileDialog.mockResolvedValue('C:/maps/export-demo.svg')
@@ -173,13 +177,46 @@ describe('export store', () => {
     docStore.select(branch.id)
     focusStore.enter('branch')
 
-    exportStore.focusOnly = true
+    exportStore.scope = 'focus'
     const focused = exportStore.sheetForExport()
     expect(focused.root.children.map((child) => child.id)).toEqual([branch.id])
 
-    exportStore.focusOnly = false
+    exportStore.scope = 'document'
     expect(exportStore.sheetForExport().root.children).toHaveLength(
       docStore.doc.root.children.length,
     )
+  })
+
+  it('uses the selected branch as the export root', () => {
+    const docStore = useDocumentStore()
+    const exportStore = useExportStore()
+    const branch = docStore.doc.root.children[0]
+    docStore.select(branch.id)
+
+    exportStore.scope = 'branch'
+    const sheet = exportStore.sheetForExport()
+
+    expect(sheet.root.id).toBe(branch.id)
+    expect(exportStore.renderCurrentSvg().svg).not.toContain('Second')
+  })
+
+  it('omits the background for transparent exports', () => {
+    const exportStore = useExportStore()
+    exportStore.transparent = true
+
+    expect(exportStore.renderCurrentSvg().svg).not.toContain('width="100%" height="100%"')
+  })
+
+  it('sends the generated SVG to the Rust PDF converter on desktop', async () => {
+    const exportStore = useExportStore()
+    mocked.saveFileDialog.mockResolvedValue('C:/out/map.pdf')
+
+    await exportStore.exportPdf()
+
+    expect(mocked.exportSvgPdf).toHaveBeenCalledOnce()
+    const [path, svg] = mocked.exportSvgPdf.mock.calls[0]
+    expect(path).toBe('C:/out/map.pdf')
+    expect(svg).toContain('<svg')
+    expect(exportStore.noticeKey).toBe('export.savedTo')
   })
 })

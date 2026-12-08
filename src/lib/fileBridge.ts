@@ -56,6 +56,10 @@ export function writeExportFile(path: string, contents: number[]): Promise<void>
   return invoke<void>('write_export', { path, contents })
 }
 
+export function exportSvgPdf(path: string, svg: string): Promise<void> {
+  return invoke<void>('export_svg_pdf', { path, svg })
+}
+
 export async function readRecovery(): Promise<ArrayBuffer | string | null> {
   const path = await invoke<string>('recovery_path')
   try {

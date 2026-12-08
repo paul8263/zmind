@@ -8,23 +8,60 @@ import {
   Printer,
   X,
 } from '@lucide/vue'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 
 import { Button } from '@/components/ui/button'
+import type { ExportScope, ExportThemeMode } from '@/domain/export/options'
 import { useI18n } from '@/i18n'
+import { useDocumentStore } from '@/stores/document'
 import { useExportStore } from '@/stores/export'
 import { useFocusStore } from '@/stores/focus'
 
+const docStore = useDocumentStore()
 const exportStore = useExportStore()
 const focusStore = useFocusStore()
 const { t } = useI18n()
 
 const open = ref(false)
 
+const themes: ExportThemeMode[] = ['current', 'light', 'dark']
+const scopes: ExportScope[] = ['document', 'focus', 'branch']
+
+const themeLabels: Record<ExportThemeMode, string> = {
+  current: 'export.themeCurrent',
+  light: 'export.themeLight',
+  dark: 'export.themeDark',
+}
+const scopeLabels: Record<ExportScope, string> = {
+  document: 'export.scopeDocument',
+  focus: 'export.scopeFocus',
+  branch: 'export.scopeBranch',
+}
+
+function activeClass(active: boolean) {
+  return active
+    ? 'bg-sky-100 text-sky-700 dark:bg-sky-500/25 dark:text-sky-100'
+    : 'text-muted-foreground hover:bg-accent hover:text-foreground'
+}
+
 function run(action: () => void | Promise<void>) {
   open.value = false
   void action()
 }
+
+watch(
+  () => focusStore.active,
+  (active) => {
+    if (!active && exportStore.scope === 'focus') exportStore.scope = 'document'
+  },
+)
+
+watch(
+  () => docStore.selectedNodeId,
+  (id) => {
+    if (!id && exportStore.scope === 'branch') exportStore.scope = 'document'
+  },
+)
 </script>
 
 <template>
@@ -45,26 +82,67 @@ function run(action: () => void | Promise<void>) {
 
     <div
       v-if="open"
-      class="absolute top-full right-0 z-30 mt-1 w-60 overflow-hidden rounded-lg border border-border bg-card p-1 text-card-foreground shadow-xl"
+      class="absolute top-full right-0 z-30 mt-1 w-72 overflow-hidden rounded-lg border border-border bg-card p-1 text-card-foreground shadow-xl"
       data-export-menu
     >
-      <label
-        v-if="focusStore.active"
-        class="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs"
-      >
-        <input
-          v-model="exportStore.focusOnly"
-          type="checkbox"
-          class="size-3.5 accent-sky-500"
-          data-export-focus-only
-        />
-        <span>{{ t('export.focusOnly') }}</span>
-      </label>
+      <div class="space-y-1.5 px-2 py-1.5">
+        <div class="flex items-center gap-2">
+          <span class="w-9 shrink-0 text-[10px] text-muted-foreground">
+            {{ t('export.theme') }}
+          </span>
+          <div class="flex flex-1 overflow-hidden rounded border border-border">
+            <button
+              v-for="theme in themes"
+              :key="theme"
+              type="button"
+              class="flex-1 px-1 py-0.5 text-[10px] transition-colors"
+              :class="activeClass(exportStore.themeMode === theme)"
+              :data-export-theme="theme"
+              @click="exportStore.themeMode = theme"
+            >
+              {{ t(themeLabels[theme]) }}
+            </button>
+          </div>
+        </div>
 
-      <div
-        v-if="focusStore.active"
-        class="my-1 h-px bg-border"
-      ></div>
+        <label class="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+          <span>{{ t('export.background') }}</span>
+          <span class="flex items-center gap-1.5">
+            <input
+              v-model="exportStore.transparent"
+              type="checkbox"
+              class="size-3.5 accent-sky-500"
+              data-export-transparent
+            />
+            {{ t('export.transparent') }}
+          </span>
+        </label>
+
+        <div class="flex items-center gap-2">
+          <span class="w-9 shrink-0 text-[10px] text-muted-foreground">
+            {{ t('export.scope') }}
+          </span>
+          <div class="flex flex-1 overflow-hidden rounded border border-border">
+            <button
+              v-for="scope in scopes"
+              :key="scope"
+              type="button"
+              class="flex-1 px-1 py-0.5 text-[10px] transition-colors disabled:cursor-not-allowed disabled:opacity-40"
+              :class="activeClass(exportStore.scope === scope)"
+              :disabled="
+                (scope === 'focus' && !focusStore.active) ||
+                (scope === 'branch' && !docStore.selectedNodeId)
+              "
+              :data-export-scope="scope"
+              @click="exportStore.scope = scope"
+            >
+              {{ t(scopeLabels[scope]) }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="my-1 h-px bg-border"></div>
 
       <div
         class="px-2 py-1 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase"

@@ -40,13 +40,8 @@ fn system_ui_locale() -> String {
 
     let lcid = unsafe { GetUserDefaultUILanguage() };
     let mut name = [0u16; MAX_LOCALE_NAME as usize];
-    let length = unsafe {
-        LCIDToLocaleName(
-            lcid as u32,
-            Some(&mut name),
-            LOCALE_ALLOW_NEUTRAL_NAMES,
-        )
-    };
+    let length =
+        unsafe { LCIDToLocaleName(lcid as u32, Some(&mut name), LOCALE_ALLOW_NEUTRAL_NAMES) };
 
     if length > 0 {
         String::from_utf16_lossy(&name[..length as usize - 1])
@@ -82,7 +77,11 @@ fn build_menu<R: Runtime>(
     let new_label = if english { "New" } else { "新建" };
     let open_label = if english { "Open…" } else { "打开…" };
     let save_label = if english { "Save" } else { "保存" };
-    let save_as_label = if english { "Save As…" } else { "另存为…" };
+    let save_as_label = if english {
+        "Save As…"
+    } else {
+        "另存为…"
+    };
     let exit_label = if english { "Exit" } else { "退出" };
     let edit_label = if english { "Edit" } else { "编辑" };
     let undo_label = if english { "Undo" } else { "撤销" };
@@ -93,12 +92,32 @@ fn build_menu<R: Runtime>(
     let duplicate_label = if english { "Duplicate" } else { "创建副本" };
     let find_label = if english { "Find…" } else { "查找…" };
     let replace_label = if english { "Replace…" } else { "替换…" };
-    let recent_label = if english { "Recent Files" } else { "最近文件" };
-    let no_recent_label = if english { "No recent files" } else { "暂无最近文件" };
-    let clear_recent_label = if english { "Clear Recent Files" } else { "清除最近文件" };
+    let recent_label = if english {
+        "Recent Files"
+    } else {
+        "最近文件"
+    };
+    let no_recent_label = if english {
+        "No recent files"
+    } else {
+        "暂无最近文件"
+    };
+    let clear_recent_label = if english {
+        "Clear Recent Files"
+    } else {
+        "清除最近文件"
+    };
     let help_label = if english { "Help" } else { "帮助" };
-    let quick_start_label = if english { "Quick Start" } else { "快速入门" };
-    let about_label = if english { "About Zmind" } else { "关于 Zmind" };
+    let quick_start_label = if english {
+        "Quick Start"
+    } else {
+        "快速入门"
+    };
+    let about_label = if english {
+        "About Zmind"
+    } else {
+        "关于 Zmind"
+    };
 
     let new_item = MenuItem::with_id(app, "new", new_label, true, Some("CmdOrCtrl+N"))?;
     let open_item = MenuItem::with_id(app, "open", open_label, true, Some("CmdOrCtrl+O"))?;
@@ -113,13 +132,7 @@ fn build_menu<R: Runtime>(
     let file_separator = PredefinedMenuItem::separator(app)?;
     let exit_item = MenuItem::with_id(app, "exit", exit_label, true, None::<&str>)?;
     let undo_item = MenuItem::with_id(app, "undo", undo_label, true, Some("CmdOrCtrl+Z"))?;
-    let redo_item = MenuItem::with_id(
-        app,
-        "redo",
-        redo_label,
-        true,
-        Some("CmdOrCtrl+Shift+Z"),
-    )?;
+    let redo_item = MenuItem::with_id(app, "redo", redo_label, true, Some("CmdOrCtrl+Shift+Z"))?;
     let cut_item = MenuItem::with_id(app, "cut", cut_label, true, Some("CmdOrCtrl+X"))?;
     let copy_item = MenuItem::with_id(app, "copy", copy_label, true, Some("CmdOrCtrl+C"))?;
     let paste_item = MenuItem::with_id(app, "paste", paste_label, true, Some("CmdOrCtrl+V"))?;
@@ -194,12 +207,7 @@ fn build_menu<R: Runtime>(
             &replace_item,
         ],
     )?;
-    let help_menu = Submenu::with_items(
-        app,
-        help_label,
-        true,
-        &[&quick_start_item, &about_item],
-    )?;
+    let help_menu = Submenu::with_items(app, help_label, true, &[&quick_start_item, &about_item])?;
 
     Menu::with_items(app, &[&file_menu, &edit_menu, &help_menu])
 }
@@ -239,6 +247,28 @@ fn read_import_file(path: String) -> Result<String, String> {
 #[tauri::command]
 fn write_export(path: String, contents: Vec<u8>) -> Result<(), String> {
     file_io::write_export(&path, &contents)
+}
+
+fn svg_to_pdf(svg: &str) -> Result<Vec<u8>, String> {
+    let mut options = usvg::Options::default();
+    options.fontdb_mut().load_system_fonts();
+    let tree = usvg::Tree::from_str(svg, &options).map_err(|error| error.to_string())?;
+    svg2pdf::to_pdf(
+        &tree,
+        svg2pdf::ConversionOptions::default(),
+        svg2pdf::PageOptions::default(),
+    )
+    .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+async fn export_svg_pdf(svg: String, path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let pdf = svg_to_pdf(&svg)?;
+        file_io::write_export(&path, &pdf)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -382,6 +412,7 @@ pub fn run() {
             read_binary_file,
             read_import_file,
             write_export,
+            export_svg_pdf,
             read_recovery,
             recovery_path,
             write_recovery,
@@ -396,7 +427,32 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::menu_locale_for;
+    use super::{menu_locale_for, svg_to_pdf};
+
+    #[test]
+    fn converts_svg_to_a_pdf_document() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60" viewBox="0 0 120 60"><rect width="120" height="60" fill="#ffffff"/><text x="10" y="32" font-family="Microsoft YaHei" font-size="14">测试 Test</text></svg>"##;
+
+        let pdf = svg_to_pdf(svg).expect("PDF conversion should succeed");
+
+        assert!(pdf.starts_with(b"%PDF-"));
+        assert!(pdf.len() > 100);
+    }
+
+    #[test]
+    fn rejects_invalid_svg() {
+        assert!(svg_to_pdf("not an svg").is_err());
+    }
+
+    #[test]
+    fn converts_markers_outlined_text_and_images() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60" viewBox="0 0 120 60"><defs><marker id="arrow" markerWidth="9" markerHeight="9" refX="7" refY="3.5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L7 3.5L0 7Z" fill="#3B82F6"/></marker></defs><path d="M10 10L100 10" fill="none" stroke="#3B82F6" stroke-width="2" marker-end="url(#arrow)"/><text x="10" y="36" font-family="Microsoft YaHei" font-size="14" paint-order="stroke" stroke="#ffffff" stroke-width="4">中文标签</text><image x="80" y="40" width="8" height="8" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="/></svg>"##;
+
+        let pdf = svg_to_pdf(svg).expect("PDF conversion should succeed");
+
+        assert!(pdf.starts_with(b"%PDF-"));
+        assert!(pdf.len() > 100);
+    }
 
     #[test]
     fn maps_chinese_systems_to_the_chinese_menu() {
