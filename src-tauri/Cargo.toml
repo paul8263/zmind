@@ -1,6 +1,6 @@
 [package]
 name = "zmind"
-version = "1.1.1"
+version = "1.2.0"
 description = "Zmind - a local-first mind map desktop app"
 authors = ["Zmind"]
 edition = "2024"
