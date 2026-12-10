@@ -549,3 +549,50 @@ describe('relationship path editing', () => {
     expect(findNode(store.doc.root, node.id)?.markers).toBeUndefined()
   })
 })
+
+describe('rich title runs', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  it('stores title runs with the title', () => {
+    const store = useDocumentStore()
+    const node = store.doc.root.children[0]
+
+    store.updateTitle(node.id, 'Bold red', [
+      { text: 'Bold', bold: true },
+      { text: ' red', color: '#ff0000' },
+    ])
+
+    const updated = findNode(store.doc.root, node.id)
+    expect(updated?.title).toBe('Bold red')
+    expect(updated?.titleRuns).toEqual([
+      { text: 'Bold', bold: true },
+      { text: ' red', color: '#ff0000' },
+    ])
+  })
+
+  it('clears runs when the title changes through a plain rename', () => {
+    const store = useDocumentStore()
+    const node = store.doc.root.children[0]
+    store.updateTitle(node.id, 'Styled', [{ text: 'Styled', bold: true }])
+
+    store.rename(node.id, 'Plain')
+
+    const updated = findNode(store.doc.root, node.id)
+    expect(updated?.title).toBe('Plain')
+    expect(updated?.titleRuns).toBeUndefined()
+  })
+
+  it('clears run overrides when formatting the whole topic', () => {
+    const store = useDocumentStore()
+    const node = store.doc.root.children[0]
+    store.updateTitle(node.id, 'Styled', [{ text: 'Styled', bold: true, color: '#ff0000' }])
+
+    store.updateTextStyleMany([node.id], { textColor: '#00ff00' }, ['color'])
+
+    const updated = findNode(store.doc.root, node.id)
+    expect(updated?.style?.textColor).toBe('#00ff00')
+    expect(updated?.titleRuns).toEqual([{ text: 'Styled', bold: true }])
+  })
+})

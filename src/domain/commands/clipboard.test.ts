@@ -19,6 +19,7 @@ function makeTree(): TopicNode {
   node.notes = 'note'
   node.hyperlink = 'https://example.com'
   node.style = { fill: '#fff' }
+  node.titleRuns = [{ text: 'Parent', bold: true }]
   node.markers = [{ type: 'priority', value: '1' }]
   node.collapsed = true
 
@@ -39,6 +40,8 @@ describe('topic clipboard', () => {
     expect(snapshot.hyperlink).toBe('https://example.com')
     expect(snapshot.style).not.toBe(node.style)
     expect(snapshot.markers).not.toBe(node.markers)
+    expect(snapshot.titleRuns).toEqual(node.titleRuns)
+    expect(snapshot.titleRuns).not.toBe(node.titleRuns)
 
     snapshot.style!.fill = '#000'
     expect(node.style?.fill).toBe('#fff')
@@ -54,6 +57,7 @@ describe('topic clipboard', () => {
     expect(clone.children[0].collapsed).toBe(true)
     expect(clone.notes).toBe('note')
     expect(clone.hyperlink).toBe('https://example.com')
+    expect(clone.titleRuns).toEqual(node.titleRuns)
   })
 
   it('inserts nodes at an index and expands the target', () => {

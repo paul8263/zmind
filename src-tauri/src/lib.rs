@@ -458,7 +458,7 @@ mod tests {
 
     #[test]
     fn converts_svg_to_a_pdf_document() {
-        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60" viewBox="0 0 120 60"><rect width="120" height="60" fill="#ffffff"/><text x="10" y="32" font-family="Microsoft YaHei" font-size="14">测试 Test</text></svg>"##;
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60" viewBox="0 0 120 60"><rect width="120" height="60" fill="#ffffff"/><text x="10" y="32" font-family="Microsoft YaHei" font-size="14"><tspan font-weight="700" fill="#ff0000">测试</tspan><tspan> Test</tspan></text></svg>"##;
 
         let pdf = svg_to_pdf(svg).expect("PDF conversion should succeed");
 

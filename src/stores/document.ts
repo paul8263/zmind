@@ -24,6 +24,7 @@ import {
   type PlacementMode,
 } from '@/domain/commands/tree'
 import { cloneTopicForest, insertTopicForest } from '@/domain/commands/clipboard'
+import { clearRunFormatting, normalizeTitleRuns, type RunFormat } from '@/domain/text/runs'
 import {
   createBlankSheet,
   createDemoSheet,
@@ -742,8 +743,30 @@ export const useDocumentStore = defineStore('document', {
     },
     rename(nodeId: string, title: string) {
       const nextTitle = title.trim() || translate(useUiStore().locale, 'topic.untitled')
+      const current = findNode(this.doc.root, nodeId)
+      const keepRuns = current?.title === nextTitle
       this.mutate((draft) => {
         renameNode(draft, nodeId, nextTitle)
+        const node = findNode(draft.root, nodeId)
+        if (!node) return
+        if (keepRuns && current?.titleRuns) node.titleRuns = current.titleRuns
+        else delete node.titleRuns
+      })
+      this.editingNodeId = null
+    },
+    updateTitle(
+      nodeId: string,
+      title: string,
+      runs: import('@/domain/model/types').TextRun[] | undefined,
+    ) {
+      const nextTitle = title.trim() ? title : translate(useUiStore().locale, 'topic.untitled')
+      const nextRuns = normalizeTitleRuns(nextTitle, runs)
+      this.mutate((draft) => {
+        const node = findNode(draft.root, nodeId)
+        if (!node) return
+        node.title = nextTitle
+        if (nextRuns) node.titleRuns = nextRuns
+        else delete node.titleRuns
       })
       this.editingNodeId = null
     },
@@ -847,6 +870,31 @@ export const useDocumentStore = defineStore('document', {
         }
       })
     },
+    updateTextStyleMany(
+      nodeIds: string[],
+      patch: Partial<NodeStyle>,
+      runKeys: Array<keyof RunFormat>,
+    ) {
+      if (nodeIds.length === 0) return
+      this.mutate((draft) => {
+        for (const nodeId of nodeIds) {
+          const node = findNode(draft.root, nodeId)
+          if (!node) continue
+
+          const next = { ...(node.style ?? {}), ...patch } as NodeStyle
+          for (const key of Object.keys(patch) as Array<keyof NodeStyle>) {
+            if (patch[key] === undefined) delete next[key]
+          }
+
+          if (Object.keys(next).length > 0) node.style = next
+          else delete node.style
+
+          const runs = clearRunFormatting(node.titleRuns, runKeys)
+          if (runs) node.titleRuns = runs
+          else delete node.titleRuns
+        }
+      })
+    },
     resetNodeStyle(nodeId: string) {
       this.resetNodeStyleMany([nodeId])
     },
@@ -855,7 +903,9 @@ export const useDocumentStore = defineStore('document', {
       this.mutate((draft) => {
         for (const nodeId of nodeIds) {
           const node = findNode(draft.root, nodeId)
-          if (node?.style) delete node.style
+          if (!node) continue
+          delete node.style
+          delete node.titleRuns
         }
       })
     },

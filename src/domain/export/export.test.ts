@@ -241,3 +241,21 @@ describe('Markdown export', () => {
     expect(markdown).toContain('  > line two')
   })
 })
+
+describe('rich title export', () => {
+  it('renders formatted runs as tspans', () => {
+    const doc = createBlankSheet('Rich')
+    const node = createTopic('Bold red')
+    node.titleRuns = [
+      { text: 'Bold', bold: true },
+      { text: ' red', color: '#ff0000' },
+    ]
+    doc.root.children.push(node)
+
+    const rendered = renderDocumentSvg(doc, resolveTheme('classic'))
+
+    expect(rendered.svg).toContain('<tspan')
+    expect(rendered.svg).toContain('font-weight="700"')
+    expect(rendered.svg).toContain('fill="#ff0000"')
+  })
+})

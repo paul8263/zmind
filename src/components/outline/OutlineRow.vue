@@ -4,6 +4,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 
 import type { OutlineRow } from '@/domain/outline/flatten'
 import { useI18n } from '@/i18n'
+import { titleSegments as buildTitleSegments } from '@/domain/text/runs'
 import { useDocumentStore } from '@/stores/document'
 
 const props = defineProps<{
@@ -33,25 +34,30 @@ const hasLink = computed(() => Boolean(node.value.hyperlink?.trim()))
 const isEditing = computed(
   () => docStore.editingNodeId === node.value.id && docStore.editingSource === 'outline',
 )
-const titleSegments = computed(() => {
-  const title = node.value.title
-  const ranges = props.row.titleRanges
-  if (!ranges.length || !title) return [{ text: title, match: false }]
+const titleSegments = computed(() =>
+  buildTitleSegments(node.value.title, node.value.titleRuns, props.row.titleRanges),
+)
 
-  const segments: { text: string; match: boolean }[] = []
-  let cursor = 0
+function segmentStyle(segment: (typeof titleSegments.value)[number]) {
+  const decoration = [segment.underline ? 'underline' : '', segment.strike ? 'line-through' : '']
+    .filter(Boolean)
+    .join(' ')
 
-  for (const range of ranges) {
-    if (range.start > cursor) {
-      segments.push({ text: title.slice(cursor, range.start), match: false })
-    }
-    segments.push({ text: title.slice(range.start, range.end), match: true })
-    cursor = Math.max(cursor, range.end)
+  return {
+    fontWeight: segment.bold ? 700 : undefined,
+    fontStyle: segment.italic ? 'italic' : undefined,
+    textDecoration: decoration || undefined,
+    color: segment.color,
+    fontSize: segment.fontSize ? `${segment.fontSize}px` : undefined,
   }
+}
 
-  if (cursor < title.length) segments.push({ text: title.slice(cursor), match: false })
-  return segments
-})
+const titleDecoration = computed(
+  () =>
+    [node.value.style?.underline ? 'underline' : '', node.value.style?.strike ? 'line-through' : '']
+      .filter(Boolean)
+      .join(' ') || undefined,
+)
 
 const editorValue = ref('')
 const editorRef = ref<HTMLTextAreaElement | null>(null)
@@ -168,17 +174,21 @@ function onEditorKeydown(event: KeyboardEvent) {
       @click.stop
       @dblclick.stop
     />
-    <span v-else class="min-w-0 flex-1 truncate" :class="{ 'text-muted-foreground': !node.title }">
+    <span
+      v-else
+      class="min-w-0 flex-1 truncate"
+      :class="{ 'text-muted-foreground': !node.title }"
+      :style="{ textDecoration: titleDecoration }"
+    >
       <template v-if="!node.title">{{ t('topic.untitled') }}</template>
       <template v-else>
-        <template v-for="(segment, index) in titleSegments" :key="index">
-          <mark
-            v-if="segment.match"
-            class="rounded bg-amber-200/80 px-0 text-inherit dark:bg-amber-400/30"
-            >{{ segment.text }}</mark
-          >
-          <template v-else>{{ segment.text }}</template>
-        </template>
+        <span
+          v-for="(segment, index) in titleSegments"
+          :key="index"
+          :class="{ 'rounded bg-amber-200/80 dark:bg-amber-400/30': segment.match }"
+          :style="segmentStyle(segment)"
+          >{{ segment.text }}</span
+        >
       </template>
     </span>
 

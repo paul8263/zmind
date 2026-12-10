@@ -17,6 +17,12 @@ describe('mind map workbook schema', () => {
     expect(parseWorkbook(workbook)).toEqual(workbook)
   })
 
+  it('migrates a version 3 workbook to version 4', () => {
+    const workbook = { ...createBlankWorkbook(), schemaVersion: 3 }
+
+    expect(parseWorkbook(workbook).schemaVersion).toBe(4)
+  })
+
   it('parses a workbook with multiple sheets', () => {
     const workbook = createBlankWorkbook()
     const sheet = createDemoSheet()
@@ -36,7 +42,7 @@ describe('mind map workbook schema', () => {
 
     const workbook = parseWorkbook(legacy)
 
-    expect(workbook.schemaVersion).toBe(3)
+    expect(workbook.schemaVersion).toBe(4)
     expect(workbook.title).toBe(sheet.title)
     expect(workbook.sheets).toHaveLength(1)
     expect(workbook.sheets[0]).toEqual(sheet)
@@ -123,13 +129,9 @@ describe('mind map workbook schema', () => {
 
     const parsed = parseWorkbook(v2)
 
-    expect(parsed.schemaVersion).toBe(3)
-    expect(parsed.sheets[0].boundaries).toEqual([
-      { id: 'b1', nodeIds: ['n1'], label: 'Group' },
-    ])
-    expect(parsed.sheets[0].summaries).toEqual([
-      { id: 's1', nodeIds: ['n1'], title: 'Summary' },
-    ])
+    expect(parsed.schemaVersion).toBe(4)
+    expect(parsed.sheets[0].boundaries).toEqual([{ id: 'b1', nodeIds: ['n1'], label: 'Group' }])
+    expect(parsed.sheets[0].summaries).toEqual([{ id: 's1', nodeIds: ['n1'], title: 'Summary' }])
   })
 
   it('rejects markers with unknown colors', () => {
@@ -141,10 +143,26 @@ describe('mind map workbook schema', () => {
 
   it('rejects invalid workbooks', () => {
     expect(safeParseWorkbook({}).success).toBe(false)
-    expect(safeParseWorkbook({ schemaVersion: 3 }).success).toBe(false)
+    expect(safeParseWorkbook({ schemaVersion: 4 }).success).toBe(false)
 
     const workbook = createWorkbookFromSheet(createBlankSheet())
     expect(safeParseWorkbook({ ...workbook, sheets: [] }).success).toBe(false)
     expect(() => parseWorkbook({})).toThrow()
+  })
+})
+
+describe('rich title schema', () => {
+  it('round-trips title runs', () => {
+    const sheet = createBlankSheet('Rich', 'Root')
+    sheet.root.title = 'Bold red'
+    sheet.root.titleRuns = [
+      { text: 'Bold', bold: true },
+      { text: ' red', color: '#ff0000', fontSize: 18 },
+    ]
+    const workbook = createWorkbookFromSheet(sheet)
+
+    const parsed = parseWorkbook(JSON.parse(JSON.stringify(workbook)))
+
+    expect(parsed.sheets[0].root.titleRuns).toEqual(sheet.root.titleRuns)
   })
 })

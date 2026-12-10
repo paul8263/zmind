@@ -23,6 +23,8 @@ export interface NodeStyle {
   fontStyle?: 'normal' | 'italic'
   textColor?: string
   textAlign?: 'left' | 'center' | 'right'
+  underline?: boolean
+  strike?: boolean
   lineColor?: string
   lineWidth?: number
   lineStyle?: LineStyle
@@ -59,9 +61,20 @@ export interface ImageRef {
   height?: number
 }
 
+export interface TextRun {
+  text: string
+  bold?: boolean
+  italic?: boolean
+  underline?: boolean
+  strike?: boolean
+  color?: string
+  fontSize?: number
+}
+
 export interface TopicNode {
   id: string
   title: string
+  titleRuns?: TextRun[]
   children: TopicNode[]
   collapsed: boolean
   style?: NodeStyle
@@ -143,7 +156,7 @@ export interface MindMapSheet {
 }
 
 export interface MindMapWorkbook {
-  schemaVersion: 3
+  schemaVersion: 4
   id: string
   title: string
   sheets: MindMapSheet[]

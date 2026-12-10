@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { AlignCenter, AlignLeft, AlignRight, Bold, Italic } from '@lucide/vue'
+import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
+  Bold,
+  Italic,
+  Strikethrough,
+  Underline,
+} from '@lucide/vue'
 import { computed } from 'vue'
 
 import { useLayout } from '@/composables/useLayout'
@@ -7,11 +15,13 @@ import { resolveNodeStyle } from '@/domain/layout/style'
 import type { NodeShape, NodeStyle } from '@/domain/model/types'
 import { useI18n } from '@/i18n'
 import { useDocumentStore } from '@/stores/document'
+import { useTextFormattingStore } from '@/stores/textFormatting'
 
 import { COLOR_PALETTE } from './colorPalette'
 import InspectorColorRow from './InspectorColorRow.vue'
 
 const docStore = useDocumentStore()
+const formatting = useTextFormattingStore()
 const { theme, layout } = useLayout()
 const { t } = useI18n()
 
@@ -27,6 +37,60 @@ const resolved = computed(() =>
     theme.value,
   ),
 )
+
+const topicFormat = computed(() => {
+  const base = resolved.value
+  const runs = selected.value?.titleRuns
+  if (!runs?.length) {
+    return {
+      bold: base.fontWeight >= 600,
+      italic: base.fontStyle === 'italic',
+      underline: base.underline,
+      strike: base.strike,
+      color: base.textColor as string | 'mixed',
+      fontSize: base.fontSize as number | 'mixed',
+    }
+  }
+
+  const uniform = <T,>(values: T[]): T | 'mixed' =>
+    values.every((value) => value === values[0]) ? values[0] : 'mixed'
+
+  return {
+    bold: uniform(runs.map((run) => run.bold ?? base.fontWeight >= 600)),
+    italic: uniform(runs.map((run) => run.italic ?? base.fontStyle === 'italic')),
+    underline: uniform(runs.map((run) => run.underline ?? base.underline)),
+    strike: uniform(runs.map((run) => run.strike ?? base.strike)),
+    color: uniform(runs.map((run) => run.color ?? base.textColor)),
+    fontSize: uniform(runs.map((run) => run.fontSize ?? base.fontSize)),
+  }
+})
+
+const textSelection = computed(() => formatting.hasSelection)
+const hasRunColor = computed(() => Boolean(selected.value?.titleRuns?.some((run) => run.color)))
+const boldActive = computed(() =>
+  textSelection.value ? formatting.bold === true : topicFormat.value.bold === true,
+)
+const italicActive = computed(() =>
+  textSelection.value ? formatting.italic === true : topicFormat.value.italic === true,
+)
+const underlineActive = computed(() =>
+  textSelection.value ? formatting.underline === true : topicFormat.value.underline === true,
+)
+const strikeActive = computed(() =>
+  textSelection.value ? formatting.strike === true : topicFormat.value.strike === true,
+)
+const fontSizeValue = computed(() => {
+  if (textSelection.value) {
+    return typeof formatting.fontSize === 'number' ? formatting.fontSize : ''
+  }
+  return typeof topicFormat.value.fontSize === 'number' ? topicFormat.value.fontSize : ''
+})
+const textColorValue = computed(() => {
+  if (textSelection.value && typeof formatting.color === 'string') return formatting.color
+  return typeof topicFormat.value.color === 'string'
+    ? topicFormat.value.color
+    : resolved.value.textColor
+})
 
 const shapeOptions: { value: NodeShape; labelKey: string }[] = [
   { value: 'rounded', labelKey: 'style.shape.rounded' },
@@ -49,15 +113,40 @@ function patchStyle(patch: Partial<NodeStyle>) {
   }
 }
 
+function patchTextStyle(
+  patch: Partial<NodeStyle>,
+  runKeys: Parameters<typeof docStore.updateTextStyleMany>[2],
+) {
+  if (docStore.selectedNodeIds.length > 0) {
+    docStore.updateTextStyleMany(docStore.selectedNodeIds, patch, runKeys)
+  }
+}
+
 function setShape(shape: NodeShape) {
   patchStyle({ shape })
 }
 
 function onColor(key: 'fill' | 'textColor' | 'borderColor' | 'lineColor', value: string) {
+  if (key === 'textColor' && formatting.hasSelection) {
+    formatting.setColor(value)
+    return
+  }
+  if (key === 'textColor') {
+    patchTextStyle({ textColor: value }, ['color'])
+    return
+  }
   patchStyle({ [key]: value } as Partial<NodeStyle>)
 }
 
 function clearColor(key: keyof NodeStyle) {
+  if (key === 'textColor' && formatting.hasSelection) {
+    formatting.clearColor()
+    return
+  }
+  if (key === 'textColor') {
+    patchTextStyle({ textColor: undefined }, ['color'])
+    return
+  }
   patchStyle({ [key]: undefined } as Partial<NodeStyle>)
 }
 
@@ -69,15 +158,50 @@ function onNumber(
 ) {
   const raw = (event.target as HTMLInputElement).valueAsNumber
   if (Number.isNaN(raw)) return
-  patchStyle({ [key]: Math.min(max, Math.max(min, Math.round(raw))) } as Partial<NodeStyle>)
+  const value = Math.min(max, Math.max(min, Math.round(raw)))
+  if (key === 'fontSize' && formatting.hasSelection) {
+    formatting.setFontSize(value)
+    return
+  }
+  if (key === 'fontSize') {
+    patchTextStyle({ fontSize: value }, ['fontSize'])
+    return
+  }
+  patchStyle({ [key]: value } as Partial<NodeStyle>)
 }
 
 function toggleBold() {
-  patchStyle({ fontWeight: resolved.value.fontWeight >= 600 ? 'normal' : 'bold' })
+  if (formatting.hasSelection) {
+    formatting.toggle('bold')
+    return
+  }
+  patchTextStyle({ fontWeight: resolved.value.fontWeight >= 600 ? 'normal' : 'bold' }, ['bold'])
 }
 
 function toggleItalic() {
-  patchStyle({ fontStyle: resolved.value.fontStyle === 'italic' ? 'normal' : 'italic' })
+  if (formatting.hasSelection) {
+    formatting.toggle('italic')
+    return
+  }
+  patchTextStyle({ fontStyle: resolved.value.fontStyle === 'italic' ? 'normal' : 'italic' }, [
+    'italic',
+  ])
+}
+
+function toggleUnderline() {
+  if (formatting.hasSelection) {
+    formatting.toggle('underline')
+    return
+  }
+  patchTextStyle({ underline: resolved.value.underline ? undefined : true }, ['underline'])
+}
+
+function toggleStrike() {
+  if (formatting.hasSelection) {
+    formatting.toggle('strike')
+    return
+  }
+  patchTextStyle({ strike: resolved.value.strike ? undefined : true }, ['strike'])
 }
 
 const alignOptions = [
@@ -157,8 +281,8 @@ function resetStyle() {
         <InspectorColorRow
           name="textColor"
           :label="t('style.textColor')"
-          :value="selected.style?.textColor ?? resolved.textColor"
-          :is-default="selected.style?.textColor === undefined"
+          :value="textColorValue"
+          :is-default="selected.style?.textColor === undefined && !textSelection && !hasRunColor"
           :palette="COLOR_PALETTE"
           @change="onColor('textColor', $event)"
           @reset="clearColor('textColor')"
@@ -208,6 +332,13 @@ function resetStyle() {
         <h3 class="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
           {{ t('style.text') }}
         </h3>
+        <p
+          v-if="selected.titleRuns?.length && !textSelection"
+          class="text-[10px] text-muted-foreground"
+          data-style-runs-hint
+        >
+          {{ t('style.mixedRunsHint') }}
+        </p>
         <div class="flex items-end gap-2">
           <label class="w-16 shrink-0 space-y-1">
             <span class="block text-[10px] text-muted-foreground">{{ t('style.fontSize') }}</span>
@@ -217,7 +348,8 @@ function resetStyle() {
               max="96"
               step="1"
               class="h-7 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground outline-none focus:ring-2 focus:ring-sky-200 dark:focus:ring-sky-800"
-              :value="selected.style?.fontSize ?? resolved.fontSize"
+              :value="fontSizeValue"
+              placeholder="—"
               data-style-font-size
               @change="onNumber('fontSize', $event, 8, 96)"
             />
@@ -231,10 +363,10 @@ function resetStyle() {
             <button
               type="button"
               class="flex size-6 items-center justify-center rounded transition-colors"
-              :class="resolved.fontWeight >= 600 ? activeButtonClass : idleButtonClass"
+              :class="boldActive ? activeButtonClass : idleButtonClass"
               :title="t('style.bold')"
               :aria-label="t('style.bold')"
-              :aria-pressed="resolved.fontWeight >= 600"
+              :aria-pressed="boldActive"
               data-style-bold
               @click="toggleBold"
             >
@@ -243,14 +375,38 @@ function resetStyle() {
             <button
               type="button"
               class="flex size-6 items-center justify-center rounded transition-colors"
-              :class="resolved.fontStyle === 'italic' ? activeButtonClass : idleButtonClass"
+              :class="italicActive ? activeButtonClass : idleButtonClass"
               :title="t('style.italic')"
               :aria-label="t('style.italic')"
-              :aria-pressed="resolved.fontStyle === 'italic'"
+              :aria-pressed="italicActive"
               data-style-italic
               @click="toggleItalic"
             >
               <Italic class="size-3.5" />
+            </button>
+            <button
+              type="button"
+              class="flex size-6 items-center justify-center rounded transition-colors"
+              :class="underlineActive ? activeButtonClass : idleButtonClass"
+              :title="t('style.underline')"
+              :aria-label="t('style.underline')"
+              :aria-pressed="underlineActive"
+              data-style-underline
+              @click="toggleUnderline"
+            >
+              <Underline class="size-3.5" />
+            </button>
+            <button
+              type="button"
+              class="flex size-6 items-center justify-center rounded transition-colors"
+              :class="strikeActive ? activeButtonClass : idleButtonClass"
+              :title="t('style.strike')"
+              :aria-label="t('style.strike')"
+              :aria-pressed="strikeActive"
+              data-style-strike
+              @click="toggleStrike"
+            >
+              <Strikethrough class="size-3.5" />
             </button>
           </div>
 

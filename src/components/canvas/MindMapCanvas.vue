@@ -1492,10 +1492,7 @@ function cancelDrag() {
   }
 }
 
-function setRelationshipPreview(
-  state: RelationshipDragState,
-  preview: Relationship | null,
-) {
+function setRelationshipPreview(state: RelationshipDragState, preview: Relationship | null) {
   state.preview = preview
   state.changed = preview !== null
   relationshipPreview.value = preview
@@ -2053,8 +2050,8 @@ function onToggle(id: string) {
   containerRef.value?.focus({ preventScroll: true })
 }
 
-function onCommit(id: string, title: string) {
-  docStore.rename(id, title)
+function onCommit(id: string, title: string, runs?: import('@/domain/model/types').TextRun[]) {
+  docStore.updateTitle(id, title, runs)
 }
 
 function onCancel() {
@@ -2415,10 +2412,7 @@ onBeforeUnmount(() => {
 
     <CanvasMinimap
       v-if="
-        !presentationStore.active &&
-        !uiStore.taskViewOpen &&
-        uiStore.minimapOpen &&
-        minimapViewport
+        !presentationStore.active && !uiStore.taskViewOpen && uiStore.minimapOpen && minimapViewport
       "
       :layout="activeLayout"
       :viewport="minimapViewport"

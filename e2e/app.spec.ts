@@ -30,6 +30,70 @@ test('suppresses the native context menu on blank chrome but keeps it in inputs'
   await expect.poll(() => isCanceled(page.locator('[data-sheet-rename]'))).toBe(false)
 })
 
+test('backfills the style panel from formatted title runs', async ({ page }) => {
+  await page.locator('[data-toggle-inspector]').click()
+  const node = page.locator('[data-node-id][data-depth="1"]').first()
+  await node.dblclick()
+  await page.locator('[data-rich-bold]').click()
+  await page.locator('[data-rich-color="red"]').click()
+  await page.locator('[data-node-editor]').press('Enter')
+
+  await node.click()
+
+  await expect(page.locator('[data-style-bold]')).toHaveAttribute('aria-pressed', 'true')
+  await expect(
+    page.locator('[data-color-row="textColor"] [data-color-trigger="textColor"]'),
+  ).toHaveCSS('background-color', 'rgb(239, 68, 68)')
+})
+
+test('applies text formatting from the style panel to a selection', async ({ page }) => {
+  await page.locator('[data-toggle-inspector]').click()
+  const node = page.locator('[data-node-id][data-depth="1"]').first()
+  await node.dblclick()
+
+  await expect(page.locator('[data-text-toolbar]')).toBeVisible()
+  await page.locator('[data-style-bold]').click()
+  await page.locator('[data-node-editor]').press('Enter')
+
+  await expect(node.locator('[style*="font-weight: 700"]')).toHaveCount(1)
+})
+
+test('formats selected title text from the floating toolbar', async ({ page }) => {
+  const node = page.locator('[data-node-id][data-depth="1"]').first()
+  await node.dblclick()
+
+  const editor = page.locator('[data-node-editor]')
+  await expect(editor).toBeVisible()
+  await expect(page.locator('[data-text-toolbar]')).toBeVisible()
+
+  await page.locator('[data-rich-bold]').click()
+  await editor.press('Enter')
+
+  await expect(node.locator('[style*="font-weight: 700"]')).toHaveCount(1)
+  await expect(page.locator('[data-text-toolbar]')).toHaveCount(0)
+})
+
+test('converts pasted HTML into rich title text', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.evaluate(async () => {
+    await navigator.clipboard.write([
+      new ClipboardItem({
+        'text/plain': new Blob(['Bold text'], { type: 'text/plain' }),
+        'text/html': new Blob(['<p><strong>Bold</strong> text</p>'], {
+          type: 'text/html',
+        }),
+      }),
+    ])
+  })
+
+  await page.locator('[data-node-id][data-depth="0"]').click()
+  await page.keyboard.press('Control+v')
+
+  const pasted = page.locator('[data-node-id]').filter({ hasText: 'Bold text' }).last()
+  await expect(pasted).toBeVisible()
+  await expect(pasted.locator('[style*="font-weight: 700"]')).toHaveCount(1)
+})
+
 test('creates and edits a topic on the canvas', async ({ page }) => {
   const canvas = page.locator('[data-mindmap-canvas]')
   await expect(canvas).toBeVisible()

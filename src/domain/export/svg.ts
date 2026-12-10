@@ -128,9 +128,9 @@ export function renderDocumentSvg(
       const style = resolveNodeStyle(node.depth, node.branchColor, node.node.style, theme)
       const borders = borderMetrics(style.shape, style.borderWidth)
       const title = node.node.title || untitledTitle
-      const lines =
+      const measured =
         title === node.node.title
-          ? measureNode(node.node, node.depth, node.numberLabel).lines
+          ? measureNode(node.node, node.depth, node.numberLabel)
           : measureNodeSize(
               title,
               node.depth,
@@ -139,7 +139,8 @@ export function renderDocumentSvg(
               node.indicators,
               node.node.image,
               node.numberLabel,
-            ).lines
+            )
+      const richLines = measured.richLines
       const lineHeight = Math.round(style.fontSize * style.lineHeight)
       const contentX = node.x + borders.full + style.paddingX
       const contentWidth = node.width - style.paddingX * 2 - borders.horizontal
@@ -150,15 +151,16 @@ export function renderDocumentSvg(
       const textStartX = contentX + markerWidth + markerGap
       const textWidth = contentWidth - markerWidth - markerGap - indicatorSpace
       const imageSpaceHeight = node.imageLayout ? node.imageLayout.height + IMAGE_GAP : 0
-      const textHeight = lines.length * lineHeight
+      const textHeight = richLines.reduce((sum, line) => sum + line.height, 0)
       const textBlockHeight = Math.max(textHeight, markerLayout?.height ?? 0)
       const contentHeight = textBlockHeight + imageSpaceHeight
       const contentBoxHeight = node.height - borders.full * 2 - borders.bottom
       const contentTop = node.y + borders.full + (contentBoxHeight - contentHeight) / 2
       const imageTop = contentTop
       const textTop = contentTop + imageSpaceHeight + (textBlockHeight - textHeight) / 2
-      const startY = textTop + lineHeight / 2
-      const markerTop = textTop + Math.max(0, (lineHeight - MARKER_SIZE) / 2)
+      const firstLineHeight = richLines[0]?.height ?? lineHeight
+      const startY = textTop + firstLineHeight / 2
+      const markerTop = textTop + Math.max(0, (firstLineHeight - MARKER_SIZE) / 2)
       const imageSrc = node.node.image?.src
         ? (options.resolveImage?.(node.node.image.src) ?? node.node.image.src)
         : ''
@@ -196,10 +198,31 @@ export function renderDocumentSvg(
             ? textStartX + textWidth
             : textStartX + textWidth / 2
 
-      const text = lines
-        .map((line, index) => {
-          const value = line ? escapeXml(line) : '&#160;'
-          return `<text x="${number(textX)}" y="${number(startY + index * lineHeight)}" text-anchor="${anchor}" dominant-baseline="central" font-family="${escapeXml(FONT_FAMILY)}" font-size="${number(style.fontSize)}" font-weight="${style.fontWeight}" font-style="${style.fontStyle}" fill="${escapeXml(style.textColor)}" xml:space="preserve">${value}</text>`
+      const baseDecoration =
+        [style.underline ? 'underline' : '', style.strike ? 'line-through' : '']
+          .filter(Boolean)
+          .join(' ') || 'none'
+      let lineOffset = 0
+      const text = richLines
+        .map((line) => {
+          const y = startY + lineOffset
+          lineOffset += line.height
+          const spans =
+            line.spans.length > 0
+              ? line.spans
+                  .map((span) => {
+                    const decoration =
+                      [
+                        span.underline || style.underline ? 'underline' : '',
+                        span.strike || style.strike ? 'line-through' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ') || baseDecoration
+                    return `<tspan font-weight="${span.bold ? 700 : style.fontWeight}" font-style="${span.italic ? 'italic' : style.fontStyle}" font-size="${number(span.fontSize ?? style.fontSize)}" fill="${escapeXml(span.color ?? style.textColor)}" text-decoration="${escapeXml(decoration)}">${escapeXml(span.text)}</tspan>`
+                  })
+                  .join('')
+              : '&#160;'
+          return `<text x="${number(textX)}" y="${number(y)}" text-anchor="${anchor}" dominant-baseline="central" font-family="${escapeXml(FONT_FAMILY)}" font-size="${number(style.fontSize)}" font-weight="${style.fontWeight}" font-style="${style.fontStyle}" fill="${escapeXml(style.textColor)}" text-decoration="${escapeXml(baseDecoration)}" xml:space="preserve">${spans}</text>`
         })
         .join('')
 

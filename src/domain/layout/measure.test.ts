@@ -79,3 +79,22 @@ describe('node measurement', () => {
     expect(measured.width).toBeGreaterThanOrEqual(measured.imageLayout?.width ?? 0)
   })
 })
+
+describe('rich text measurement', () => {
+  it('uses run formatting for size and line height', () => {
+    const plain = measureNodeSize('Rich text', 2)
+    const rich = measureNodeSize(
+      'Rich text',
+      2,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      [{ text: 'Rich', bold: true, fontSize: 24 }, { text: ' text' }],
+    )
+
+    expect(rich.richLines[0].spans[0]).toMatchObject({ text: 'Rich', bold: true, fontSize: 24 })
+    expect(rich.height).toBeGreaterThan(plain.height)
+  })
+})

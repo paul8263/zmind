@@ -27,6 +27,8 @@ export const nodeStyleSchema = z.object({
   fontStyle: z.enum(['normal', 'italic']).optional(),
   textColor: z.string().optional(),
   textAlign: z.enum(['left', 'center', 'right']).optional(),
+  underline: z.boolean().optional(),
+  strike: z.boolean().optional(),
   lineColor: z.string().optional(),
   lineWidth: z.number().optional(),
   lineStyle: lineStyleSchema.optional(),
@@ -66,10 +68,21 @@ const imageRefSchema = z.object({
   height: z.number().optional(),
 })
 
+const textRunSchema = z.object({
+  text: z.string(),
+  bold: z.boolean().optional(),
+  italic: z.boolean().optional(),
+  underline: z.boolean().optional(),
+  strike: z.boolean().optional(),
+  color: z.string().optional(),
+  fontSize: z.number().optional(),
+})
+
 export const topicNodeSchema: z.ZodType<TopicNode> = z.lazy(() =>
   z.object({
     id: z.string(),
     title: z.string(),
+    titleRuns: z.array(textRunSchema).optional(),
     children: z.array(topicNodeSchema),
     collapsed: z.boolean(),
     style: nodeStyleSchema.optional(),
@@ -195,8 +208,18 @@ const v2WorkbookSchema = z.object({
   updatedAt: z.string(),
 })
 
-export const mindMapWorkbookSchema: z.ZodType<MindMapWorkbook> = z.object({
+const v3WorkbookSchema = z.object({
   schemaVersion: z.literal(3),
+  id: z.string(),
+  title: z.string(),
+  sheets: z.array(mindMapSheetSchema).min(1),
+  activeSheetId: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+})
+
+export const mindMapWorkbookSchema: z.ZodType<MindMapWorkbook> = z.object({
+  schemaVersion: z.literal(4),
   id: z.string(),
   title: z.string(),
   sheets: z.array(mindMapSheetSchema).min(1),
@@ -240,7 +263,7 @@ export function migrateLegacyDocument(input: unknown): MindMapWorkbook {
   const sheet = migrateV2Sheet(legacy)
 
   return {
-    schemaVersion: 3,
+    schemaVersion: 4,
     id: createId('workbook'),
     title: sheet.title,
     sheets: [sheet],
@@ -254,7 +277,7 @@ function migrateV2Workbook(input: unknown): MindMapWorkbook {
   const workbook = v2WorkbookSchema.parse(input)
 
   return {
-    schemaVersion: 3,
+    schemaVersion: 4,
     id: workbook.id,
     title: workbook.title,
     sheets: workbook.sheets.map(migrateV2Sheet),
@@ -270,6 +293,10 @@ export function parseWorkbook(input: unknown): MindMapWorkbook {
   }
   if (isRecord(input) && input.schemaVersion === 2) {
     return migrateV2Workbook(input)
+  }
+  if (isRecord(input) && input.schemaVersion === 3) {
+    const workbook = v3WorkbookSchema.parse(input)
+    return { ...workbook, schemaVersion: 4 }
   }
 
   return mindMapWorkbookSchema.parse(input)

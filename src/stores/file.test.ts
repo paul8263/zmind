@@ -204,9 +204,7 @@ describe('file store', () => {
     const fileStore = useFileStore()
     const doc = createBlankSheet('Loaded map')
 
-    mocked.readDocumentFile.mockResolvedValueOnce(
-      workbookBuffer(createWorkbookFromSheet(doc)),
-    )
+    mocked.readDocumentFile.mockResolvedValueOnce(workbookBuffer(createWorkbookFromSheet(doc)))
     await expect(fileStore.openPathNow('C:\\maps\\loaded.zmind')).resolves.toBe(true)
     expect(fileStore.displayName).toBe('loaded')
     expect(fileStore.recentFiles[0]?.name).toBe('loaded')
@@ -333,9 +331,7 @@ describe('file store', () => {
     await fileStore.writeRecoverySnapshot()
 
     expect(mocked.writeRecovery).toHaveBeenCalledTimes(1)
-    const payload = parseRecoveryPackage(
-      mocked.writeRecovery.mock.calls[0][0] as Uint8Array,
-    )
+    const payload = parseRecoveryPackage(mocked.writeRecovery.mock.calls[0][0] as Uint8Array)
     expect(payload?.workbook.sheets[0].root.title).toBe('changed')
     expect(payload?.themes).toEqual([CUSTOM_THEME])
     expect(typeof payload?.recovery.savedAt).toBe('string')
@@ -369,7 +365,7 @@ describe('file store', () => {
     const written = parseWorkbookPackage(
       mocked.writeDocumentFile.mock.calls[0][1] as Uint8Array,
     )?.workbook
-    expect(written?.schemaVersion).toBe(3)
+    expect(written?.schemaVersion).toBe(4)
     expect(written?.sheets).toHaveLength(2)
     expect(written?.sheets[1].title).toBe('Second')
   })
@@ -396,7 +392,7 @@ describe('file store', () => {
     mocked.readDocumentFile.mockResolvedValueOnce(textBuffer(JSON.stringify(legacy)))
     await expect(fileStore.openPathNow('C:\\maps\\legacy.zmind')).resolves.toBe(true)
 
-    expect(docStore.workbook.schemaVersion).toBe(3)
+    expect(docStore.workbook.schemaVersion).toBe(4)
     expect(docStore.sheets).toHaveLength(1)
     expect(docStore.doc.title).toBe('Legacy map')
   })
@@ -418,7 +414,7 @@ describe('file store', () => {
     const contents = parseWorkbookPackage(
       mocked.writeDocumentFile.mock.calls[0][1] as Uint8Array,
     )?.workbook
-    expect(contents?.schemaVersion).toBe(3)
+    expect(contents?.schemaVersion).toBe(4)
     expect(contents?.sheets).toHaveLength(2)
     expect(contents?.sheets[1].title).toBe('Plan')
     expect(contents?.activeSheetId).toBe(secondId)

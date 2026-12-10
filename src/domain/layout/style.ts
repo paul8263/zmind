@@ -20,6 +20,8 @@ export interface ResolvedNodeStyle {
   fontStyle: 'normal' | 'italic'
   fontFamily: string
   textAlign: 'left' | 'center' | 'right'
+  underline: boolean
+  strike: boolean
   fill: string
   textColor: string
   borderColor: string
@@ -114,6 +116,8 @@ export function resolveNodeStyle(
     fontStyle,
     fontFamily,
     textAlign: nodeStyle?.textAlign ?? 'center',
+    underline: nodeStyle?.underline === true,
+    strike: nodeStyle?.strike === true,
     fill,
     textColor: nodeStyle?.textColor ?? themeText,
     borderColor: nodeStyle?.borderColor ?? branchColor,

@@ -1,13 +1,10 @@
-import {
-  cloneTopicForest,
-  outlineText,
-  parseOutlineText,
-} from '@/domain/commands/clipboard'
+import { cloneTopicForest, outlineText, parseOutlineText } from '@/domain/commands/clipboard'
 import type { PlacementMode } from '@/domain/commands/tree'
 import { findNode } from '@/domain/model/tree'
 import type { TopicNode } from '@/domain/model/types'
 import { translate } from '@/i18n'
-import { readClipboardText, writeClipboardText } from '@/lib/clipboard'
+import { nodesToHtml, parseHtmlToTopics } from '@/domain/clipboard/html'
+import { readClipboardHtml, readClipboardText, writeClipboardContent } from '@/lib/clipboard'
 import { useAssetStore } from '@/stores/assets'
 import { useClipboardStore } from '@/stores/clipboard'
 import { useDocumentStore } from '@/stores/document'
@@ -65,9 +62,10 @@ export function useNodeClipboard() {
     )
 
     const text = outlineText(nodes, untitled())
+    const html = nodesToHtml(nodes, untitled())
     const token = ++clipboardWriteToken
     clipboardStore.setLastPlainText(null)
-    void writeClipboardText(text).then((ok) => {
+    void writeClipboardContent(text, html).then((ok) => {
       if (ok && clipboardWriteToken === token) clipboardStore.setLastPlainText(text)
     })
 
@@ -86,7 +84,7 @@ export function useNodeClipboard() {
   async function paste(targetId?: string): Promise<boolean> {
     const target = targetId ?? docStore.selectedNodeId ?? docStore.doc.root.id
     const payload = clipboardStore.payload
-    const systemText = await readClipboardText()
+    const [systemText, systemHtml] = await Promise.all([readClipboardText(), readClipboardHtml()])
 
     let nodes: TopicNode[] = []
     const useStructured =
@@ -97,9 +95,14 @@ export function useNodeClipboard() {
 
     if (useStructured) {
       nodes = cloneTopicForest(payload.nodes)
-    } else if (systemText !== null) {
+    } else if (systemHtml) {
+      nodes = parseHtmlToTopics(systemHtml, untitled())
+    }
+
+    if (nodes.length === 0 && systemText !== null) {
       nodes = parseOutlineText(systemText, untitled())
-    } else if (payload) {
+    }
+    if (nodes.length === 0 && payload) {
       nodes = cloneTopicForest(payload.nodes)
     }
 
@@ -120,11 +123,7 @@ export function useNodeClipboard() {
     return docStore.duplicateManyInto(sourceIds, parentId, index)
   }
 
-  function copyManyToTarget(
-    sourceIds: string[],
-    targetId: string,
-    mode: PlacementMode,
-  ): boolean {
+  function copyManyToTarget(sourceIds: string[], targetId: string, mode: PlacementMode): boolean {
     return docStore.duplicateManyToTarget(sourceIds, targetId, mode)
   }
 

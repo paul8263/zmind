@@ -20,6 +20,7 @@ function cloneNode(node: TopicNode, makeId: (() => string) | null, isRoot: boole
   const copy: TopicNode = {
     id: makeId ? makeId() : node.id,
     title: node.title,
+    ...(node.titleRuns ? { titleRuns: cloneJson(node.titleRuns) } : {}),
     children: node.children.map((child) => cloneNode(child, makeId, false)),
     collapsed: isRoot && makeId ? false : node.collapsed,
   }

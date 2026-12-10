@@ -6,6 +6,7 @@ import type { LayoutNode } from '@/domain/layout/logical'
 import { resolveNodeStyle } from '@/domain/layout/style'
 import { markerKey } from '@/domain/markers/catalog'
 import type { TextRange } from '@/domain/search/search'
+import { titleSegments as buildTitleSegments } from '@/domain/text/runs'
 import type { MindMapTheme } from '@/domain/theme'
 import { useI18n } from '@/i18n'
 import { useAssetStore } from '@/stores/assets'
@@ -38,7 +39,7 @@ const emit = defineEmits<{
   edit: [id: string]
   toggle: [id: string]
   dragstart: [id: string, event: PointerEvent]
-  commit: [id: string, title: string]
+  commit: [id: string, title: string, runs: import('@/domain/model/types').TextRun[] | undefined]
   cancel: []
   contextmenu: [id: string, event: MouseEvent]
   openNotes: [id: string]
@@ -69,25 +70,23 @@ const linkTitle = computed(() => {
   return value.startsWith('zmind://node/') ? t('topic.hasLink') : value
 })
 
-const titleSegments = computed(() => {
-  const title = props.node.node.title
-  const ranges = props.titleRanges
-  if (!ranges.length || !title) return [{ text: title, match: false }]
+const titleSegments = computed(() =>
+  buildTitleSegments(props.node.node.title, props.node.node.titleRuns, props.titleRanges),
+)
 
-  const segments: { text: string; match: boolean }[] = []
-  let cursor = 0
+function segmentStyle(segment: (typeof titleSegments.value)[number]): CSSProperties {
+  const decoration = [segment.underline ? 'underline' : '', segment.strike ? 'line-through' : '']
+    .filter(Boolean)
+    .join(' ')
 
-  for (const range of ranges) {
-    if (range.start > cursor) {
-      segments.push({ text: title.slice(cursor, range.start), match: false })
-    }
-    segments.push({ text: title.slice(range.start, range.end), match: true })
-    cursor = Math.max(cursor, range.end)
+  return {
+    fontWeight: segment.bold ? 700 : undefined,
+    fontStyle: segment.italic ? 'italic' : undefined,
+    textDecoration: decoration || undefined,
+    color: segment.color,
+    fontSize: segment.fontSize ? `${segment.fontSize}px` : undefined,
   }
-
-  if (cursor < title.length) segments.push({ text: title.slice(cursor), match: false })
-  return segments
-})
+}
 
 const searchOutline = computed(() => {
   if (props.searchState === 'active') return '2px solid #f59e0b'
@@ -133,6 +132,10 @@ const nodeStyle = computed<CSSProperties>(() => {
     border: hasBorder ? `${style.borderWidth}px solid ${style.borderColor}` : 'none',
     boxShadow: shadows.join(', '),
     textAlign: style.textAlign,
+    textDecoration:
+      [style.underline ? 'underline' : '', style.strike ? 'line-through' : '']
+        .filter(Boolean)
+        .join(' ') || undefined,
     justifyContent: hasMarkers.value
       ? 'flex-start'
       : style.textAlign === 'left'
@@ -154,8 +157,8 @@ const nodeStyle = computed<CSSProperties>(() => {
   return result
 })
 
-function handleCommit(title: string) {
-  emit('commit', props.node.id, title)
+function handleCommit(title: string, runs: import('@/domain/model/types').TextRun[] | undefined) {
+  emit('commit', props.node.id, title, runs)
 }
 
 function handleCancel() {
@@ -257,7 +260,12 @@ function handleContextMenu(event: MouseEvent) {
         v-if="editing"
         :class="hasMarkers ? 'flex min-w-0 flex-1 items-center self-stretch' : 'contents'"
       >
-        <NodeEditor :title="node.node.title" @commit="handleCommit" @cancel="handleCancel" />
+        <NodeEditor
+          :title="node.node.title"
+          :runs="node.node.titleRuns"
+          @commit="handleCommit"
+          @cancel="handleCancel"
+        />
       </div>
       <span
         v-else
@@ -269,14 +277,13 @@ function handleContextMenu(event: MouseEvent) {
         }}</span>
         <template v-if="!node.node.title">{{ t('topic.untitled') }}</template>
         <template v-else>
-          <template v-for="(segment, index) in titleSegments" :key="index">
-            <mark
-              v-if="segment.match"
-              class="rounded bg-amber-200/80 px-0 text-inherit dark:bg-amber-400/30"
-              >{{ segment.text }}</mark
-            >
-            <template v-else>{{ segment.text }}</template>
-          </template>
+          <span
+            v-for="(segment, index) in titleSegments"
+            :key="index"
+            :class="{ 'rounded bg-amber-200/80 dark:bg-amber-400/30': segment.match }"
+            :style="segmentStyle(segment)"
+            >{{ segment.text }}</span
+          >
         </template>
       </span>
 

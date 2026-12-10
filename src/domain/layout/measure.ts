@@ -1,4 +1,4 @@
-import type { ImageRef, Marker, NodeStyle, TopicNode } from '@/domain/model/types'
+import type { ImageRef, Marker, NodeStyle, TextRun, TopicNode } from '@/domain/model/types'
 import { MARKER_TEXT_GAP, layoutMarkerRow, type MarkerLayout } from '@/domain/markers/layout'
 
 import { borderMetrics } from './border'
@@ -91,36 +91,104 @@ function measureTextWidth(text: string, font: string): number {
   return width
 }
 
-function wrapText(text: string, maxWidth: number, font: string): string[] {
-  const lines: string[] = []
+function runFont(
+  base: ReturnType<typeof getEffectiveFont>,
+  run: RichTextSpan,
+): { font: string; fontSize: number } {
+  const fontSize = run.fontSize ?? base.fontSize
+  const weight = run.bold ? 700 : base.fontWeight
+  const italic = run.italic || base.fontStyle === 'italic' ? 'italic ' : ''
+  return {
+    fontSize,
+    font: `${italic}${weight} ${fontSize}px ${base.fontFamily}`,
+  }
+}
 
-  for (const rawLine of text.split('\n')) {
-    if (rawLine === '') {
-      lines.push('')
-      continue
-    }
+function richLines(
+  title: string,
+  runs: readonly TextRun[] | undefined,
+  depth: number,
+  nodeStyle: NodeStyle | undefined,
+  numberLabel: string | undefined,
+  maxWidth: number,
+): { lines: RichTextLine[]; width: number } {
+  const base = getEffectiveFont(depth, nodeStyle)
+  const source: TextRun[] = []
+  if (numberLabel) source.push({ text: `${numberLabel} ` })
+  source.push(...(runs?.length ? runs : [{ text: title }]))
 
-    let current = ''
-    for (const char of Array.from(rawLine)) {
-      const next = current + char
-      if (current && measureTextWidth(next, font) > maxWidth) {
-        lines.push(current)
-        current = char
-      } else {
-        current = next
-      }
-    }
+  const lines: RichTextLine[] = []
+  let spans: RichTextSpan[] = []
+  let text = ''
+  let lineWidth = 0
+  let lineHeight = Math.round(base.fontSize * 1.45)
+  let maxLineWidth = 0
 
-    if (current) lines.push(current)
+  const pushLine = () => {
+    lines.push({ spans, text, height: lineHeight })
+    maxLineWidth = Math.max(maxLineWidth, lineWidth)
+    spans = []
+    text = ''
+    lineWidth = 0
+    lineHeight = Math.round(base.fontSize * 1.45)
   }
 
-  return lines.length > 0 ? lines : ['']
+  for (const run of source) {
+    const span: RichTextSpan = { ...run, text: '' }
+    const { font, fontSize } = runFont(base, span)
+    for (const char of Array.from(run.text)) {
+      if (char === String.fromCharCode(10)) {
+        pushLine()
+        continue
+      }
+
+      const charWidth = measureTextWidth(char, font)
+      if (text && lineWidth + charWidth > maxWidth) pushLine()
+
+      const previous = spans[spans.length - 1]
+      const sameStyle =
+        previous &&
+        previous.bold === span.bold &&
+        previous.italic === span.italic &&
+        previous.underline === span.underline &&
+        previous.strike === span.strike &&
+        previous.color === span.color &&
+        previous.fontSize === span.fontSize
+      if (sameStyle) previous.text += char
+      else spans.push({ ...span, text: char })
+
+      text += char
+      lineWidth += charWidth
+      lineHeight = Math.max(lineHeight, Math.round(fontSize * 1.45))
+    }
+  }
+
+  if (text || spans.length > 0) pushLine()
+  if (lines.length === 0) lines.push({ spans: [], text: '', height: lineHeight })
+  return { lines, width: maxLineWidth }
+}
+
+export interface RichTextSpan {
+  text: string
+  bold?: boolean
+  italic?: boolean
+  underline?: boolean
+  strike?: boolean
+  color?: string
+  fontSize?: number
+}
+
+export interface RichTextLine {
+  spans: RichTextSpan[]
+  text: string
+  height: number
 }
 
 export interface MeasuredNodeSize {
   width: number
   height: number
   lines: string[]
+  richLines: RichTextLine[]
   visual: NodeVisualStyle
   markerLayout: MarkerLayout | null
   indicators: NodeIndicators
@@ -135,8 +203,9 @@ export function measureNodeSize(
   indicators?: NodeIndicators,
   image?: ImageRef,
   numberLabel?: string,
+  runs?: readonly TextRun[],
 ): MeasuredNodeSize {
-  const { fontSize, fontWeight, font, visual } = getEffectiveFont(depth, nodeStyle)
+  const { fontSize, fontWeight, visual } = getEffectiveFont(depth, nodeStyle)
   const effectiveVisual: NodeVisualStyle = { ...visual, fontSize, fontWeight }
   const borders = borderMetrics(
     nodeStyle?.shape ?? 'rounded',
@@ -150,16 +219,18 @@ export function measureNodeSize(
   const imageLayout = measureImage(image)
   const imageSpaceHeight = imageLayout ? imageLayout.height + IMAGE_GAP : 0
   const textMaxWidth = Math.max(40, contentMaxWidth - markerWidth - indicatorsWidth)
-  const displayTitle = numberLabel ? `${numberLabel} ${title}` : title
-  const lines = wrapText(displayTitle, textMaxWidth, font)
-  const textWidth = lines.reduce((max, line) => Math.max(max, measureTextWidth(line, font)), 0)
+  const rich = richLines(title, runs, depth, nodeStyle, numberLabel, textMaxWidth)
+  const lines = rich.lines.map((line) => line.text)
+  const textWidth = rich.width
   const contentWidth = Math.max(markerWidth + textWidth + indicatorsWidth, imageLayout?.width ?? 0)
   const width = Math.min(
     visual.maxWidth,
     Math.max(visual.minWidth, contentWidth + visual.paddingX * 2 + borders.horizontal),
   )
-  const lineHeight = Math.round(fontSize * 1.45)
-  const textHeight = Math.max(lines.length * lineHeight, markerLayout?.height ?? 0)
+  const textHeight = Math.max(
+    rich.lines.reduce((sum, line) => sum + line.height, 0),
+    markerLayout?.height ?? 0,
+  )
   const contentHeight = textHeight + imageSpaceHeight
   const height = Math.max(
     contentHeight + visual.paddingY * 2 + borders.vertical,
@@ -170,6 +241,7 @@ export function measureNodeSize(
     width: Math.ceil(width),
     height: Math.ceil(height),
     lines,
+    richLines: rich.lines,
     visual: effectiveVisual,
     markerLayout,
     indicators: resolvedIndicators,
@@ -206,6 +278,7 @@ export function measureNode(
     nodeIndicators(node),
     node.image,
     numberLabel,
+    node.titleRuns,
   )
   byKey.set(key, measured)
   return measured
