@@ -3,13 +3,21 @@ import { Bold, Italic, RemoveFormatting, Strikethrough, Underline } from '@lucid
 import type { Editor } from '@tiptap/vue-3'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
-import { MARKER_COLORS } from '@/domain/markers/catalog'
 import { useI18n } from '@/i18n'
 import { useTextFormattingStore } from '@/stores/textFormatting'
 
 const props = defineProps<{
   editor: Editor
 }>()
+
+const TEXT_COLORS = [
+  { value: 'black', labelKey: 'style.colorBlack', hex: '#000000' },
+  { value: 'white', labelKey: 'style.colorWhite', hex: '#ffffff' },
+  { value: 'red', labelKey: 'markers.color.red', hex: '#EF4444' },
+  { value: 'yellow', labelKey: 'markers.color.yellow', hex: '#EAB308' },
+  { value: 'blue', labelKey: 'markers.color.blue', hex: '#3B82F6' },
+  { value: 'green', labelKey: 'markers.color.green', hex: '#22C55E' },
+]
 
 const formatting = useTextFormattingStore()
 const { t } = useI18n()
@@ -167,14 +175,14 @@ onBeforeUnmount(() => {
       <span class="mx-0.5 h-5 w-px bg-border" aria-hidden="true" />
 
       <button
-        v-for="color in MARKER_COLORS"
+        v-for="color in TEXT_COLORS"
         :key="color.value"
         type="button"
         class="size-4 rounded-full border border-black/10 transition-transform hover:scale-110 focus-visible:ring-2 focus-visible:ring-sky-400 focus-visible:outline-none active:scale-90 dark:border-white/20"
         :class="{ 'ring-2 ring-sky-400 ring-offset-1': formatting.color === color.hex }"
         :style="{ backgroundColor: color.hex }"
-        :title="color.value"
-        :aria-label="color.value"
+        :title="t(color.labelKey)"
+        :aria-label="t(color.labelKey)"
         :data-rich-color="color.value"
         @click="setColor(color.hex)"
       />
