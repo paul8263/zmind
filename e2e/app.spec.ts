@@ -60,11 +60,16 @@ test('applies text formatting from the style panel to a selection', async ({ pag
 
 test('formats selected title text from the floating toolbar', async ({ page }) => {
   const node = page.locator('[data-node-id][data-depth="1"]').first()
+  await expect(node).toHaveCSS('cursor', 'grab')
   await node.dblclick()
 
   const editor = page.locator('[data-node-editor]')
   await expect(editor).toBeVisible()
+  await expect(editor).toHaveCSS('cursor', 'text')
   await expect(page.locator('[data-text-toolbar]')).toBeVisible()
+  await expect(page.locator('[data-rich-size-down]')).toHaveAttribute('title', '减小字号')
+  await expect(page.locator('[data-rich-size-up]')).toHaveAttribute('title', '增大字号')
+  await expect(page.locator('[data-rich-clear]')).toHaveAttribute('title', '清除格式')
 
   await page.locator('[data-rich-bold]').click()
   await editor.press('Enter')

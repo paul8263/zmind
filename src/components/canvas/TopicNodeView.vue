@@ -189,8 +189,10 @@ function handleContextMenu(event: MouseEvent) {
 
 <template>
   <div
-    class="absolute flex cursor-grab items-center transition-shadow select-none active:cursor-grabbing motion-safe:transition-[left,top,box-shadow] motion-safe:duration-150 motion-safe:ease-out"
+    class="absolute flex items-center transition-shadow select-none motion-safe:transition-[left,top,box-shadow] motion-safe:duration-150 motion-safe:ease-out"
     :class="{
+      'cursor-grab active:cursor-grabbing': !editing,
+      'cursor-text': editing,
       'opacity-30': dragging,
       'opacity-20': dimmed && !dragging,
       'flex-col justify-center': hasImage,

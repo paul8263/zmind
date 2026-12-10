@@ -46,7 +46,7 @@ const editor = useEditor({
   editorProps: {
     attributes: {
       class:
-        'w-full outline-none select-text whitespace-pre-wrap break-words [font:inherit] leading-[inherit] [color:inherit] [text-align:inherit]',
+        'w-full cursor-text outline-none select-text whitespace-pre-wrap break-words [font:inherit] leading-[inherit] [color:inherit] [text-align:inherit]',
       'data-node-editor': '',
     },
     handleKeyDown: (_view, event) => {

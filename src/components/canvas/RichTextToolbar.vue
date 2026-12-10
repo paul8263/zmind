@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Bold, Italic, Strikethrough, Underline, X } from '@lucide/vue'
+import { Bold, Italic, RemoveFormatting, Strikethrough, Underline } from '@lucide/vue'
 import type { Editor } from '@tiptap/vue-3'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
@@ -170,9 +170,11 @@ onBeforeUnmount(() => {
         v-for="color in MARKER_COLORS"
         :key="color.value"
         type="button"
-        class="size-4 rounded-full border border-black/10 dark:border-white/20"
+        class="size-4 rounded-full border border-black/10 transition-transform hover:scale-110 focus-visible:ring-2 focus-visible:ring-sky-400 focus-visible:outline-none active:scale-90 dark:border-white/20"
+        :class="{ 'ring-2 ring-sky-400 ring-offset-1': formatting.color === color.hex }"
         :style="{ backgroundColor: color.hex }"
         :title="color.value"
+        :aria-label="color.value"
         :data-rich-color="color.value"
         @click="setColor(color.hex)"
       />
@@ -182,17 +184,18 @@ onBeforeUnmount(() => {
       <button
         type="button"
         class="flex h-6 items-center gap-1 rounded px-1 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground"
+        :title="t('style.decreaseFontSize')"
+        :aria-label="t('style.decreaseFontSize')"
         data-rich-size-down
         @click="stepSize(-2)"
       >
         A-
       </button>
-      <span class="w-6 text-center text-[10px] text-muted-foreground tabular-nums">
-        {{ fontSize ?? '—' }}
-      </span>
       <button
         type="button"
         class="flex h-6 items-center gap-1 rounded px-1 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground"
+        :title="t('style.increaseFontSize')"
+        :aria-label="t('style.increaseFontSize')"
         data-rich-size-up
         @click="stepSize(2)"
       >
@@ -203,10 +206,11 @@ onBeforeUnmount(() => {
         type="button"
         class="flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
         :title="t('style.clearFormatting')"
+        :aria-label="t('style.clearFormatting')"
         data-rich-clear
         @click="formatting.clearFormatting()"
       >
-        <X class="size-3" />
+        <RemoveFormatting class="size-3.5" />
       </button>
     </div>
   </Teleport>
