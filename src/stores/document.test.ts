@@ -6,7 +6,12 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { createBlankSheet, createTopic, createWorkbookFromSheet } from '@/domain/model/document'
 import { findNode } from '@/domain/model/tree'
 
-import { useDocumentStore } from './document'
+import {
+  HISTORY_BYTE_BUDGET,
+  HISTORY_MAX_STEPS,
+  HISTORY_MIN_STEPS,
+  useDocumentStore,
+} from './document'
 
 describe('document store', () => {
   beforeEach(() => {
@@ -199,16 +204,45 @@ describe('document store', () => {
     expect(store.revision).toBe(initial + 3)
   })
 
-  it('keeps at most 100 history entries', () => {
+  it('keeps small edits up to the maximum step cap', () => {
     const store = useDocumentStore()
 
-    for (let index = 0; index < 105; index += 1) {
+    for (let index = 0; index < HISTORY_MAX_STEPS + 20; index += 1) {
       store.mutate((draft) => {
         draft.title = `标题 ${index}`
       })
     }
 
-    expect(store.historyFor(store.activeSheetId).undo).toHaveLength(100)
+    expect(store.historyFor(store.activeSheetId).undo).toHaveLength(HISTORY_MAX_STEPS)
+  })
+
+  it('evicts the oldest large edits once the byte budget is exceeded', () => {
+    const store = useDocumentStore()
+
+    for (let index = 0; index < HISTORY_MIN_STEPS + 10; index += 1) {
+      store.mutate((draft) => {
+        draft.root.meta = { blob: `${'x'.repeat(150_000)}${index}` }
+      })
+    }
+
+    const history = store.historyFor(store.activeSheetId)
+    expect(history.undo).toHaveLength(HISTORY_MIN_STEPS)
+    expect(history.undoBytes).toBeGreaterThan(HISTORY_BYTE_BUDGET)
+  })
+
+  it('merges consecutive notes edits into one history entry', () => {
+    const store = useDocumentStore()
+    const nodeId = store.doc.root.id
+    const originalNotes = findNode(store.doc.root, nodeId)?.notes
+    const before = store.historyFor(store.activeSheetId).undo.length
+
+    store.setNotes(nodeId, 'first')
+    store.setNotes(nodeId, 'first updated')
+
+    expect(store.historyFor(store.activeSheetId).undo.length).toBe(before + 1)
+
+    store.undo()
+    expect(findNode(store.doc.root, nodeId)?.notes).toBe(originalNotes)
   })
 
   it('adds, switches, renames, duplicates and removes sheets', () => {

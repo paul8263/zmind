@@ -75,6 +75,7 @@ interface HistoryEntry {
   inverse: Patch[]
   mergeKey?: string
   at: number
+  bytes: number
 }
 
 interface MutateOptions {
@@ -85,6 +86,7 @@ interface MutateOptions {
 interface SheetHistory {
   undo: HistoryEntry[]
   redo: HistoryEntry[]
+  undoBytes: number
 }
 
 interface SheetSelection {
@@ -95,14 +97,63 @@ interface SheetSelection {
 
 export type SelectionKind = 'topics' | 'relationship' | 'boundary' | 'summary'
 
-const HISTORY_LIMIT = 100
+/**
+ * Undo history is capped by estimated bytes rather than a fixed number of steps,
+ * because a single structural edit can be much larger than a title rename. The
+ * minimum keeps a useful undo depth for large edits; the maximum prevents
+ * thousands of tiny entries from accumulating.
+ */
+export const HISTORY_BYTE_BUDGET = 8 * 1024 * 1024
+export const HISTORY_MIN_STEPS = 20
+export const HISTORY_MAX_STEPS = 500
 
 function initialWorkbook(): MindMapWorkbook {
   return createWorkbookFromSheet(createDemoSheet(useUiStore().locale))
 }
 
 function newHistory(): SheetHistory {
-  return { undo: [], redo: [] }
+  return { undo: [], redo: [], undoBytes: 0 }
+}
+
+function estimateValueBytes(value: unknown): number {
+  if (value === null || value === undefined) return 4
+  if (typeof value === 'string') return value.length * 2
+  if (typeof value === 'number') return 8
+  if (typeof value === 'boolean') return 4
+  if (Array.isArray(value)) {
+    let total = 8
+    for (const item of value) total += estimateValueBytes(item)
+    return total
+  }
+  if (typeof value === 'object') {
+    let total = 8
+    for (const [key, item] of Object.entries(value)) {
+      total += key.length * 2 + estimateValueBytes(item)
+    }
+    return total
+  }
+  return 8
+}
+
+function estimatePatchBytes(patches: Patch[]): number {
+  let total = 0
+  for (const patch of patches) total += estimateValueBytes(patch)
+  return total
+}
+
+function trimHistory(history: SheetHistory) {
+  while (history.undo.length > HISTORY_MAX_STEPS) {
+    const removed = history.undo.shift()
+    if (removed) history.undoBytes -= removed.bytes
+  }
+
+  while (
+    history.undo.length > HISTORY_MIN_STEPS &&
+    history.undoBytes > HISTORY_BYTE_BUDGET
+  ) {
+    const removed = history.undo.shift()
+    if (removed) history.undoBytes -= removed.bytes
+  }
 }
 
 /** Outermost selected nodes, ordered by their visible pre-order position. */
@@ -215,6 +266,7 @@ export const useDocumentStore = defineStore('document', {
       const nowMs = Date.now()
       const last = history.undo[history.undo.length - 1]
       const mergeWindow = options.mergeWindow ?? 1500
+      const entryBytes = estimatePatchBytes(patches) + estimatePatchBytes(inverse)
 
       if (
         options.mergeKey &&
@@ -226,6 +278,8 @@ export const useDocumentStore = defineStore('document', {
         last.patches = [...last.patches, ...patches]
         last.inverse = [...inverse, ...last.inverse]
         last.at = nowMs
+        last.bytes += entryBytes
+        history.undoBytes += entryBytes
       } else {
         history.undo.push(
           markRaw({
@@ -233,11 +287,13 @@ export const useDocumentStore = defineStore('document', {
             inverse,
             mergeKey: options.mergeKey,
             at: nowMs,
+            bytes: entryBytes,
           }),
         )
-        if (history.undo.length > HISTORY_LIMIT) history.undo.shift()
+        history.undoBytes += entryBytes
       }
 
+      trimHistory(history)
       history.redo = []
       this.revision += 1
       return true
@@ -247,6 +303,7 @@ export const useDocumentStore = defineStore('document', {
       const history = this.historyFor(sheet.id)
       const entry = history.undo.pop()
       if (!entry) return
+      history.undoBytes -= entry.bytes
 
       const now = new Date().toISOString()
       this.replaceSheet(
@@ -265,6 +322,7 @@ export const useDocumentStore = defineStore('document', {
       const history = this.historyFor(sheet.id)
       const entry = history.redo.pop()
       if (!entry) return
+      history.undoBytes += entry.bytes
 
       const now = new Date().toISOString()
       this.replaceSheet(
