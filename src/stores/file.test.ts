@@ -212,6 +212,7 @@ describe('file store', () => {
     mocked.readDocumentFile.mockResolvedValueOnce(textBuffer('not json'))
     await expect(fileStore.openPathNow('C:\\maps\\bad.zmind')).resolves.toBe(false)
     expect(fileStore.errorKey).toBe('file.errorInvalid')
+    expect(fileStore.errorDetail).toContain('not valid JSON')
   })
 
   it('guards unsaved changes before creating a new document', () => {

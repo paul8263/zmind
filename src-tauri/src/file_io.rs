@@ -1,7 +1,7 @@
 use std::fs;
-use std::io::Write;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tauri::Manager;
 
@@ -235,6 +235,54 @@ fn validate_extension(path: &Path, allowed: &[&str], label: &str) -> Result<(), 
     Ok(())
 }
 
+#[cfg(windows)]
+fn is_retryable_rename_error(error: &io::Error) -> bool {
+    // Windows can briefly report access denied / sharing violations while an
+    // antivirus scanner, indexer or sync client has the target file open.
+    matches!(error.raw_os_error(), Some(5) | Some(32) | Some(33))
+        || matches!(
+            error.kind(),
+            io::ErrorKind::PermissionDenied | io::ErrorKind::WouldBlock
+        )
+}
+
+#[cfg(not(windows))]
+fn is_retryable_rename_error(_error: &io::Error) -> bool {
+    false
+}
+
+fn retry_operation<F, R>(mut operation: F, delays: &[u64], should_retry: R) -> io::Result<()>
+where
+    F: FnMut() -> io::Result<()>,
+    R: Fn(&io::Error) -> bool,
+{
+    for (index, delay) in delays.iter().enumerate() {
+        if *delay > 0 {
+            std::thread::sleep(Duration::from_millis(*delay));
+        }
+
+        match operation() {
+            Ok(()) => return Ok(()),
+            Err(error) => {
+                if index + 1 == delays.len() || !should_retry(&error) {
+                    return Err(error);
+                }
+            }
+        }
+    }
+
+    Err(io::Error::other("operation failed without an attempt"))
+}
+
+fn rename_with_retry(from: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    const DELAYS: &[u64] = &[0, 25, 75, 150, 300];
+    #[cfg(not(windows))]
+    const DELAYS: &[u64] = &[0];
+
+    retry_operation(|| fs::rename(from, to), DELAYS, is_retryable_rename_error)
+}
+
 fn atomic_write(path: &Path, contents: &[u8]) -> Result<(), String> {
     let parent = parent_directory(path);
     let file_name = path
@@ -266,7 +314,7 @@ fn atomic_write(path: &Path, contents: &[u8]) -> Result<(), String> {
         return Err(error);
     }
 
-    if let Err(error) = fs::rename(&temporary_path, path) {
+    if let Err(error) = rename_with_retry(&temporary_path, path) {
         let _ = fs::remove_file(&temporary_path);
         return Err(format!("Cannot replace {}: {error}", path.display()));
     }
@@ -412,5 +460,72 @@ mod tests {
         clear_recovery_from(&dir).expect("clearing missing recovery is harmless");
 
         fs::remove_dir_all(dir).expect("remove test directory");
+    }
+
+    #[test]
+    fn retries_retryable_operations_until_they_succeed() {
+        let mut attempts = 0;
+
+        retry_operation(
+            || {
+                attempts += 1;
+                if attempts < 3 {
+                    Err(io::Error::from_raw_os_error(32))
+                } else {
+                    Ok(())
+                }
+            },
+            &[0, 0, 0, 0],
+            |_| true,
+        )
+        .expect("operation should eventually succeed");
+
+        assert_eq!(attempts, 3);
+    }
+
+    #[test]
+    fn stops_immediately_for_non_retryable_errors() {
+        let mut attempts = 0;
+
+        let error = retry_operation(
+            || {
+                attempts += 1;
+                Err(io::Error::from_raw_os_error(2))
+            },
+            &[0, 0, 0, 0],
+            |_| false,
+        )
+        .expect_err("operation should fail");
+
+        assert_eq!(attempts, 1);
+        assert_eq!(error.raw_os_error(), Some(2));
+    }
+
+    #[test]
+    fn returns_the_last_error_after_all_retries() {
+        let mut attempts = 0;
+
+        let error = retry_operation(
+            || {
+                attempts += 1;
+                Err(io::Error::from_raw_os_error(32))
+            },
+            &[0, 0, 0],
+            |_| true,
+        )
+        .expect_err("operation should fail");
+
+        assert_eq!(attempts, 3);
+        assert_eq!(error.raw_os_error(), Some(32));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn recognizes_transient_windows_rename_errors() {
+        for code in [5, 32, 33] {
+            assert!(is_retryable_rename_error(&io::Error::from_raw_os_error(code)));
+        }
+
+        assert!(!is_retryable_rename_error(&io::Error::from_raw_os_error(2)));
     }
 }

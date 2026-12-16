@@ -3,13 +3,17 @@ import { strToU8, unzip, unzipSync, zip, zipSync } from 'fflate'
 import type { MindMapTheme } from '../theme'
 import { parseCustomThemes } from '../theme'
 import type { MindMapWorkbook } from './types'
-import { safeParseWorkbook } from './schema'
+import { safeParseWorkbook, WorkbookParseError } from './schema'
 
 export interface WorkbookPackage {
   workbook: MindMapWorkbook
   assets: Record<string, Uint8Array>
   themes: MindMapTheme[]
 }
+
+export type WorkbookPackageResult =
+  | { ok: true; value: WorkbookPackage }
+  | { ok: false; error: WorkbookParseError }
 
 export interface RecoveryMetadata {
   path: string | null
@@ -33,13 +37,30 @@ function decodeText(bytes: Uint8Array): string {
   return new TextDecoder().decode(bytes)
 }
 
-function parseDocument(text: string): MindMapWorkbook | null {
+type ParsedDocument =
+  | { workbook: MindMapWorkbook }
+  | { error: WorkbookParseError }
+
+function parseDocument(text: string): ParsedDocument {
+  let data: unknown
   try {
-    const parsed = safeParseWorkbook(JSON.parse(text))
-    return parsed.success ? parsed.data : null
+    data = JSON.parse(text)
   } catch {
-    return null
+    return {
+      error: new WorkbookParseError('invalid-json', 'The document is not valid JSON', {
+        issues: [
+          {
+            path: 'document',
+            code: 'invalid_json',
+            message: 'The document JSON could not be parsed',
+          },
+        ],
+      }),
+    }
   }
+
+  const parsed = safeParseWorkbook(data)
+  return parsed.success ? { workbook: parsed.data } : { error: parsed.error }
 }
 
 function parseThemes(bytes: Uint8Array | undefined): MindMapTheme[] {
@@ -52,62 +73,117 @@ function parseThemes(bytes: Uint8Array | undefined): MindMapTheme[] {
   }
 }
 
+function archiveError(message: string): WorkbookParseError {
+  return new WorkbookParseError('archive', message, {
+    issues: [
+      {
+        path: 'archive',
+        code: 'invalid_archive',
+        message: 'The document archive could not be read',
+      },
+    ],
+  })
+}
+
 function parsePackageEntries(
   entries: Record<string, Uint8Array>,
-): WorkbookPackage | null {
+): WorkbookPackageResult {
   const documentBytes = entries[DOCUMENT_ENTRY]
-  if (!documentBytes) return null
+  if (!documentBytes) {
+    return {
+      ok: false,
+      error: new WorkbookParseError(
+        'archive',
+        'The document archive is missing document.json',
+        {
+          issues: [
+            {
+              path: DOCUMENT_ENTRY,
+              code: 'missing_entry',
+              message: 'Required entry is missing',
+            },
+          ],
+        },
+      ),
+    }
+  }
 
-  const workbook = parseDocument(decodeText(documentBytes))
-  if (!workbook) return null
+  const document = parseDocument(decodeText(documentBytes))
+  if ('error' in document) return { ok: false, error: document.error }
 
   return {
-    workbook,
-    assets: readAssets(entries),
-    themes: parseThemes(entries[THEMES_ENTRY]),
+    ok: true,
+    value: {
+      workbook: document.workbook,
+      assets: readAssets(entries),
+      themes: parseThemes(entries[THEMES_ENTRY]),
+    },
   }
 }
 
-export function parseWorkbookPackage(
+export function parseWorkbookPackageResult(
   input: ArrayBuffer | Uint8Array,
-): WorkbookPackage | null {
+): WorkbookPackageResult {
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input)
 
   if (!isZip(bytes)) {
-    const workbook = parseDocument(decodeText(bytes))
-    return workbook ? { workbook, assets: {}, themes: [] } : null
+    const document = parseDocument(decodeText(bytes))
+    if ('error' in document) return { ok: false, error: document.error }
+
+    return {
+      ok: true,
+      value: { workbook: document.workbook, assets: {}, themes: [] },
+    }
   }
 
   let entries: Record<string, Uint8Array>
   try {
     entries = unzipSync(bytes)
   } catch {
-    return null
+    return { ok: false, error: archiveError('The document archive could not be read') }
   }
 
   return parsePackageEntries(entries)
 }
 
+export function parseWorkbookPackage(
+  input: ArrayBuffer | Uint8Array,
+): WorkbookPackage | null {
+  const result = parseWorkbookPackageResult(input)
+  return result.ok ? result.value : null
+}
+
 export function parseWorkbookPackageAsync(
   input: ArrayBuffer | Uint8Array,
-): Promise<WorkbookPackage | null> {
+): Promise<WorkbookPackageResult> {
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input)
 
   if (!isZip(bytes)) {
-    return Promise.resolve(parseWorkbookPackage(bytes))
+    return Promise.resolve(parseWorkbookPackageResult(bytes))
   }
 
   if (typeof Worker === 'undefined') {
     try {
-      return Promise.resolve(parseWorkbookPackage(bytes))
+      return Promise.resolve(parseWorkbookPackageResult(bytes))
     } catch {
-      return Promise.resolve(null)
+      return Promise.resolve({
+        ok: false,
+        error: archiveError('The document archive could not be read'),
+      })
     }
   }
 
   return new Promise((resolve) => {
     unzip(bytes, (error, entries) => {
-      resolve(error ? null : parsePackageEntries(entries))
+      if (error) {
+        resolve({
+          ok: false,
+          error: archiveError('The document archive could not be read'),
+        })
+        return
+      }
+
+      resolve(parsePackageEntries(entries))
     })
   })
 }
@@ -228,8 +304,9 @@ function parseRecoveryEntries(
   const recoveryBytes = entries[RECOVERY_ENTRY]
   if (!documentBytes || !recoveryBytes) return null
 
-  const workbook = parseDocument(decodeText(documentBytes))
-  if (!workbook) return null
+  const document = parseDocument(decodeText(documentBytes))
+  if ('error' in document) return null
+  const workbook = document.workbook
 
   let recovery: RecoveryMetadata
   try {
@@ -289,6 +366,8 @@ export function parseRecoveryPackageAsync(
 }
 
 export function decodePackageText(text: string): WorkbookPackage | null {
-  const workbook = parseDocument(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text)
-  return workbook ? { workbook, assets: {}, themes: [] } : null
+  const document = parseDocument(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text)
+  return 'error' in document
+    ? null
+    : { workbook: document.workbook, assets: {}, themes: [] }
 }

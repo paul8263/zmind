@@ -106,7 +106,7 @@ const errorMessage = computed(() =>
         <p class="mt-2 text-xs leading-relaxed text-foreground/80">{{ errorMessage }}</p>
         <p
           v-if="fileStore.errorDetail"
-          class="mt-2 max-h-32 overflow-auto rounded-md bg-muted px-2 py-1.5 font-mono text-[11px] break-all text-muted-foreground"
+          class="mt-2 max-h-32 overflow-auto rounded-md bg-muted px-2 py-1.5 font-mono text-[11px] whitespace-pre-wrap break-words text-muted-foreground"
         >
           {{ t('file.details') }}: {{ fileStore.errorDetail }}
         </p>

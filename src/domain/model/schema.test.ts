@@ -8,7 +8,12 @@ import {
   createDemoSheet,
   createWorkbookFromSheet,
 } from './document'
-import { parseWorkbook, safeParseWorkbook } from './schema'
+import {
+  formatWorkbookParseError,
+  parseWorkbook,
+  safeParseWorkbook,
+  WorkbookParseError,
+} from './schema'
 
 describe('mind map workbook schema', () => {
   it('parses a blank workbook', () => {
@@ -148,6 +153,43 @@ describe('mind map workbook schema', () => {
     const workbook = createWorkbookFromSheet(createBlankSheet())
     expect(safeParseWorkbook({ ...workbook, sheets: [] }).success).toBe(false)
     expect(() => parseWorkbook({})).toThrow()
+  })
+
+  it('reports schema issues with field paths and without input values', () => {
+    const workbook = JSON.parse(JSON.stringify(createBlankWorkbook())) as Record<
+      string,
+      unknown
+    >
+    const sheets = workbook.sheets as Array<{ root: { title: unknown } }>
+    sheets[0].root.title = 42
+
+    const result = safeParseWorkbook(workbook)
+
+    expect(result.success).toBe(false)
+    if (result.success) return
+
+    expect(result.error).toBeInstanceOf(WorkbookParseError)
+    expect(result.error.kind).toBe('schema')
+    expect(result.error.schemaVersion).toBe(4)
+    expect(result.error.issues[0]?.path).toBe('sheets[0].root.title')
+
+    const detail = formatWorkbookParseError(result.error)
+    expect(detail).toContain('sheets[0].root.title')
+    expect(detail).not.toContain('42')
+  })
+
+  it('reports unsupported schema versions explicitly', () => {
+    const result = safeParseWorkbook({
+      ...createBlankWorkbook(),
+      schemaVersion: 99,
+    })
+
+    expect(result.success).toBe(false)
+    if (result.success) return
+
+    expect(result.error.kind).toBe('unsupported-version')
+    expect(result.error.schemaVersion).toBe(99)
+    expect(formatWorkbookParseError(result.error)).toContain('schemaVersion 99')
   })
 })
 

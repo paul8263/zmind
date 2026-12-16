@@ -8,7 +8,9 @@ import {
   createWorkbookPackage,
   parseRecoveryPackage,
   parseWorkbookPackage,
+  parseWorkbookPackageResult,
 } from './package'
+import { formatWorkbookParseError } from './schema'
 import type { MindMapTheme } from '../theme'
 
 const CUSTOM_THEME: MindMapTheme = {
@@ -78,5 +80,40 @@ describe('workbook package', () => {
   it('rejects invalid data', () => {
     expect(parseWorkbookPackage(new TextEncoder().encode('not json'))).toBeNull()
     expect(parseWorkbookPackage(new Uint8Array([0x50, 0x4b, 0x00]))).toBeNull()
+  })
+
+  it('reports invalid JSON with a readable error', () => {
+    const result = parseWorkbookPackageResult(new TextEncoder().encode('not json'))
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+
+    expect(result.error.kind).toBe('invalid-json')
+    expect(formatWorkbookParseError(result.error)).toContain('not valid JSON')
+  })
+
+  it('reports invalid archives with a readable error', () => {
+    const result = parseWorkbookPackageResult(new Uint8Array([0x50, 0x4b, 0x00]))
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+
+    expect(result.error.kind).toBe('archive')
+    expect(formatWorkbookParseError(result.error)).toContain('archive')
+  })
+
+  it('reports schema issue paths from a zip package', () => {
+    const workbook = createBlankWorkbook('Broken')
+    ;(workbook.sheets[0].root as unknown as { title: unknown }).title = 42
+    const bytes = createWorkbookPackage(workbook, {})
+
+    const result = parseWorkbookPackageResult(bytes)
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+
+    expect(result.error.kind).toBe('schema')
+    expect(result.error.issues[0]?.path).toBe('sheets[0].root.title')
+    expect(formatWorkbookParseError(result.error)).toContain('sheets[0].root.title')
   })
 })

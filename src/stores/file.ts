@@ -8,7 +8,7 @@ import {
   parseRecoveryPackageAsync,
   parseWorkbookPackageAsync,
 } from '@/domain/model/package'
-import { safeParseWorkbook } from '@/domain/model/schema'
+import { formatWorkbookParseError, safeParseWorkbook, WorkbookParseError } from '@/domain/model/schema'
 import type { MindMapSheet, MindMapWorkbook, TopicNode } from '@/domain/model/types'
 import type { MindMapTheme } from '@/domain/theme'
 import { translate } from '@/i18n'
@@ -213,6 +213,7 @@ function persistRecentFiles(files: RecentFile[]) {
 }
 
 function errorDetail(error: unknown): string {
+  if (error instanceof WorkbookParseError) return formatWorkbookParseError(error)
   if (error instanceof Error) return error.message
   if (typeof error === 'string') return error
   return error ? String(error) : ''
@@ -418,13 +419,13 @@ export const useFileStore = defineStore('file', {
       try {
         const contents = await readDocumentFile(path)
         const parsed = await parseWorkbookPackageAsync(contents)
-        if (!parsed) {
-          this.setError('file.errorInvalid')
+        if (!parsed.ok) {
+          this.setError('file.errorInvalid', parsed.error)
           return false
         }
 
-        useAssetStore().setAll(parsed.assets)
-        this.loadWorkbook(parsed.workbook, path, parsed.themes)
+        useAssetStore().setAll(parsed.value.assets)
+        this.loadWorkbook(parsed.value.workbook, path, parsed.value.themes)
         return true
       } catch (error) {
         this.setError('file.errorOpen', error)

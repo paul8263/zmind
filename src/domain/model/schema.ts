@@ -3,6 +3,138 @@ import { z } from 'zod'
 import { createId } from './document'
 import type { Boundary, MindMapSheet, MindMapWorkbook, Summary, TopicNode } from './types'
 
+export type WorkbookParseErrorKind =
+  | 'invalid-json'
+  | 'unsupported-version'
+  | 'schema'
+  | 'migration'
+  | 'archive'
+
+export interface WorkbookParseIssue {
+  path: string
+  code: string
+  message: string
+}
+
+export class WorkbookParseError extends Error {
+  readonly kind: WorkbookParseErrorKind
+  readonly schemaVersion?: number
+  readonly issues: WorkbookParseIssue[]
+  readonly issueCount: number
+
+  constructor(
+    kind: WorkbookParseErrorKind,
+    message: string,
+    options: {
+      schemaVersion?: number
+      issues?: WorkbookParseIssue[]
+      issueCount?: number
+    } = {},
+  ) {
+    super(message)
+    this.name = 'WorkbookParseError'
+    this.kind = kind
+    this.schemaVersion = options.schemaVersion
+    this.issues = options.issues ?? []
+    this.issueCount = options.issueCount ?? this.issues.length
+  }
+}
+
+function formatIssuePath(path: readonly PropertyKey[]): string {
+  let result = ''
+
+  for (const part of path) {
+    if (typeof part === 'number') {
+      result += `[${part}]`
+    } else {
+      const key = String(part)
+      result += result ? `.${key}` : key
+    }
+  }
+
+  return result || 'document'
+}
+
+function fromZodError(
+  error: z.ZodError,
+  kind: WorkbookParseErrorKind,
+  schemaVersion?: number,
+): WorkbookParseError {
+  const MAX_ISSUES = 10
+  const issues = error.issues.slice(0, MAX_ISSUES).map((issue) => ({
+    path: formatIssuePath(issue.path),
+    code: issue.code,
+    message: issue.message,
+  }))
+
+  return new WorkbookParseError(kind, 'The document data is invalid', {
+    schemaVersion,
+    issues,
+    issueCount: error.issues.length,
+  })
+}
+
+function normalizeParseError(
+  error: unknown,
+  kind: WorkbookParseErrorKind,
+  schemaVersion?: number,
+): WorkbookParseError {
+  if (error instanceof WorkbookParseError) return error
+  if (error instanceof z.ZodError) return fromZodError(error, kind, schemaVersion)
+
+  return new WorkbookParseError(
+    kind,
+    error instanceof Error ? error.message : String(error),
+    { schemaVersion },
+  )
+}
+
+function parseOrThrow<T>(
+  parse: () => T,
+  kind: WorkbookParseErrorKind,
+  schemaVersion?: number,
+): T {
+  try {
+    return parse()
+  } catch (error) {
+    throw normalizeParseError(error, kind, schemaVersion)
+  }
+}
+
+export function formatWorkbookParseError(error: WorkbookParseError): string {
+  const parts: string[] = []
+
+  if (error.kind === 'unsupported-version') {
+    parts.push(
+      error.schemaVersion === undefined
+        ? 'Unsupported document version'
+        : `Unsupported document version: schemaVersion ${error.schemaVersion}`,
+    )
+  } else if (error.kind === 'invalid-json') {
+    parts.push('The document is not valid JSON')
+  } else if (error.kind === 'archive') {
+    parts.push('The document archive is invalid')
+  } else if (error.kind === 'migration') {
+    parts.push(
+      error.schemaVersion === undefined
+        ? 'The document could not be migrated'
+        : `The document could not be migrated from schemaVersion ${error.schemaVersion}`,
+    )
+  } else {
+    parts.push('The document data is invalid')
+  }
+
+  const visible = error.issues.slice(0, 5)
+  for (const issue of visible) {
+    parts.push(`${issue.path}: ${issue.message}`)
+  }
+  if (error.issueCount > visible.length) {
+    parts.push(`… and ${error.issueCount - visible.length} more issue(s)`)
+  }
+
+  return parts.join('\n')
+}
+
 const lineStyleSchema = z.enum(['solid', 'dashed', 'dotted'])
 const nodeShapeSchema = z.enum(['rounded', 'rect', 'ellipse', 'underline', 'none'])
 const structureSchema = z.enum([
@@ -288,27 +420,54 @@ function migrateV2Workbook(input: unknown): MindMapWorkbook {
 }
 
 export function parseWorkbook(input: unknown): MindMapWorkbook {
-  if (isRecord(input) && input.schemaVersion === 1) {
-    return migrateLegacyDocument(input)
-  }
-  if (isRecord(input) && input.schemaVersion === 2) {
-    return migrateV2Workbook(input)
-  }
-  if (isRecord(input) && input.schemaVersion === 3) {
-    const workbook = v3WorkbookSchema.parse(input)
-    return { ...workbook, schemaVersion: 4 }
+  if (isRecord(input)) {
+    const version = input.schemaVersion
+
+    if (version === 1) {
+      return parseOrThrow(() => migrateLegacyDocument(input), 'migration', 1)
+    }
+    if (version === 2) {
+      return parseOrThrow(() => migrateV2Workbook(input), 'migration', 2)
+    }
+    if (version === 3) {
+      return parseOrThrow(
+        () => {
+          const workbook = v3WorkbookSchema.parse(input)
+          return { ...workbook, schemaVersion: 4 }
+        },
+        'schema',
+        3,
+      )
+    }
+    if (typeof version === 'number' && version !== 4) {
+      throw new WorkbookParseError(
+        'unsupported-version',
+        `Unsupported schemaVersion ${version}`,
+        { schemaVersion: version },
+      )
+    }
   }
 
-  return mindMapWorkbookSchema.parse(input)
+  const schemaVersion =
+    isRecord(input) && typeof input.schemaVersion === 'number'
+      ? input.schemaVersion
+      : undefined
+
+  return parseOrThrow(
+    () => mindMapWorkbookSchema.parse(input),
+    'schema',
+    schemaVersion,
+  )
 }
 
 export type WorkbookParseResult =
-  { success: true; data: MindMapWorkbook } | { success: false; error: unknown }
+  | { success: true; data: MindMapWorkbook }
+  | { success: false; error: WorkbookParseError }
 
 export function safeParseWorkbook(input: unknown): WorkbookParseResult {
   try {
     return { success: true, data: parseWorkbook(input) }
   } catch (error) {
-    return { success: false, error }
+    return { success: false, error: normalizeParseError(error, 'schema') }
   }
 }
