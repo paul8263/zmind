@@ -267,6 +267,7 @@ export const useFileStore = defineStore('file', {
       return formatDateTime(state.recovery.savedAt, useUiStore().locale)
     },
     hasError: (state) => Boolean(state.errorKey),
+    pendingIsExit: (state) => state.pendingAction === 'exit',
   },
   actions: {
     startTracking() {

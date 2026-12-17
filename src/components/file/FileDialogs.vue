@@ -11,6 +11,15 @@ const { t } = useI18n()
 const errorMessage = computed(() =>
   fileStore.errorKey ? t(fileStore.errorKey) : t('file.errorTitle'),
 )
+const unsavedTitle = computed(() =>
+  t(fileStore.pendingIsExit ? 'file.unsavedTitleExit' : 'file.unsavedTitleContinue'),
+)
+const discardLabel = computed(() =>
+  t(fileStore.pendingIsExit ? 'file.discardAndClose' : 'file.discardAndContinue'),
+)
+const saveLabel = computed(() =>
+  t(fileStore.pendingIsExit ? 'file.saveAndClose' : 'file.saveAndContinue'),
+)
 </script>
 
 <template>
@@ -25,9 +34,15 @@ const errorMessage = computed(() =>
       <div
         class="w-full max-w-md rounded-xl border border-border bg-card p-5 text-card-foreground shadow-2xl"
       >
-        <h2 class="text-sm font-semibold">{{ t('file.unsavedTitle') }}</h2>
-        <p class="mt-2 text-xs leading-relaxed text-muted-foreground">
+        <h2 class="text-sm font-semibold">{{ unsavedTitle }}</h2>
+        <p class="mt-2 text-xs leading-relaxed text-foreground/80">
           {{ t('file.unsavedMessage', { name: fileStore.pendingName }) }}
+        </p>
+        <p
+          class="mt-1.5 text-xs leading-relaxed text-muted-foreground"
+          data-unsaved-workbook-hint
+        >
+          {{ t('file.unsavedWorkbookHint') }}
         </p>
 
         <div class="mt-5 flex flex-wrap justify-end gap-2">
@@ -47,7 +62,7 @@ const errorMessage = computed(() =>
             data-discard-changes
             @click="fileStore.discardAndContinue()"
           >
-            {{ t('file.discard') }}
+            {{ discardLabel }}
           </Button>
           <Button
             size="sm"
@@ -55,7 +70,7 @@ const errorMessage = computed(() =>
             data-save-changes
             @click="fileStore.saveAndContinue()"
           >
-            {{ t('file.saveAndContinue') }}
+            {{ saveLabel }}
           </Button>
         </div>
       </div>
